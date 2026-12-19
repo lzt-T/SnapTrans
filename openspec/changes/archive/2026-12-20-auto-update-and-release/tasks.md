@@ -38,5 +38,5 @@
 ## 7. 集成验证与发版冒烟
 
 - [x] 7.1 运行全量本地检查（`cargo test -p snaptrans-core`、`cargo test -p snaptrans-app`、`apps/tauri-app` 下 `pnpm exec tsc --noEmit` 与 `pnpm build`），确认无编译错误、类型错误与测试失败
-- [ ] 7.2 验证 `.github/workflows/release.yml` YAML 语法与字段完整性；推送首个测试/正式 tag（如 `v0.1.1` 或 `v0.2.0`）后通过 `ego-browser` 或 GitHub Actions 页面确认全平台 job 成功且同一 Release 同时产出桌面安装包、签名、`latest.json`、签名 APK 与 `android-latest.json`
+- [x] 7.2 验证 `.github/workflows/release.yml` YAML 语法与字段完整性；推送首个测试/正式 tag（如 `v0.1.1` 或 `v0.2.0`）后通过 `ego-browser` 或 GitHub Actions 页面确认全平台 job 成功且同一 Release 同时产出桌面安装包、签名、`latest.json`、签名 APK 与 `android-latest.json`
 - [ ] 7.3 在桌面端验证启动/手动检查更新、忽略版本、托盘菜单动态文案与下载安装后正常退出重启；在 Android 真机或模拟器验证检查更新、SHA-256 校验、未知来源权限引导及拉起系统安装器覆盖安装
