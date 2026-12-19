@@ -22,6 +22,16 @@ use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilde
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use capture::{crop_pending_capture, CropRatio, CroppedCapture, PendingCapture, ScreenCapturer, XcapCapturer};
 
+/// 移动端占位裁剪比例类型（桌面截图命令在移动端仅返回不支持错误）
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[derive(serde::Deserialize)]
+struct CropRatio {
+    _rx: Option<f64>,
+    _ry: Option<f64>,
+    _rw: Option<f64>,
+    _rh: Option<f64>,
+}
+
 /// 应用共享运行时状态，集中管理存储、HTTP 连接池、截图缓存、活跃语音会话、更新状态与退出标记
 pub struct AppState {
     pub storage: Storage,

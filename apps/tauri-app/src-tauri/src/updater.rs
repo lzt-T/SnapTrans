@@ -323,6 +323,8 @@ pub async fn check_for_update_inner(
         Ok(Some(available_ver)) => {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             crate::tray::set_update_menu_label(app, Some(&available_ver));
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let _ = available_ver;
 
             Ok(state.updater.get_snapshot())
         }
