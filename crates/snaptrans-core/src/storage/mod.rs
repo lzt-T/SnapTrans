@@ -14,6 +14,8 @@ const KEY_GEMINI_MODEL: &str = "gemini_model";
 const KEY_DEFAULT_SOURCE_LANG: &str = "default_source_lang";
 const KEY_DEFAULT_TARGET_LANG: &str = "default_target_lang";
 const KEY_THEME: &str = "theme";
+const KEY_SHORTCUT_SCREENSHOT: &str = "shortcut_screenshot";
+const KEY_SHORTCUT_TOGGLE_MAIN: &str = "shortcut_toggle_main";
 
 /// 基于 SQLite 的本地持久化存储，管理设置、翻译历史与生词本
 pub struct Storage {
@@ -81,6 +83,8 @@ impl Storage {
                 KEY_DEFAULT_SOURCE_LANG => settings.default_source_lang = value,
                 KEY_DEFAULT_TARGET_LANG => settings.default_target_lang = value,
                 KEY_THEME => settings.theme = value,
+                KEY_SHORTCUT_SCREENSHOT => settings.shortcut_screenshot = value,
+                KEY_SHORTCUT_TOGGLE_MAIN => settings.shortcut_toggle_main = value,
                 _ => {}
             }
         }
@@ -103,6 +107,8 @@ impl Storage {
             (KEY_DEFAULT_SOURCE_LANG, settings.default_source_lang.as_str()),
             (KEY_DEFAULT_TARGET_LANG, settings.default_target_lang.as_str()),
             (KEY_THEME, settings.theme.as_str()),
+            (KEY_SHORTCUT_SCREENSHOT, settings.shortcut_screenshot.trim()),
+            (KEY_SHORTCUT_TOGGLE_MAIN, settings.shortcut_toggle_main.trim()),
         ];
 
         for (key, value) in pairs {
@@ -255,6 +261,8 @@ mod tests {
         let initial = storage.get_settings().unwrap();
         assert_eq!(initial.gemini_model, DEFAULT_GEMINI_MODEL);
         assert_eq!(initial.theme, "system");
+        assert_eq!(initial.shortcut_screenshot, "Alt+S");
+        assert_eq!(initial.shortcut_toggle_main, "Alt+Q");
 
         let updated = AppSettings {
             gemini_api_key: "  test-key  ".to_string(),
@@ -262,6 +270,8 @@ mod tests {
             default_source_lang: "en".to_string(),
             default_target_lang: "zh-CN".to_string(),
             theme: "dark".to_string(),
+            shortcut_screenshot: "  Ctrl+Shift+S ".to_string(),
+            shortcut_toggle_main: "Alt+W".to_string(),
         };
         storage.save_settings(&updated).unwrap();
 
@@ -269,6 +279,8 @@ mod tests {
         assert_eq!(loaded.gemini_api_key, "test-key");
         assert_eq!(loaded.gemini_model, "gemini-3.5-flash-lite");
         assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.shortcut_screenshot, "Ctrl+Shift+S");
+        assert_eq!(loaded.shortcut_toggle_main, "Alt+W");
     }
 
     #[test]
@@ -278,10 +290,12 @@ mod tests {
             .insert_history("ephemeral", "短暂的", "en", "zh-CN", TranslateMode::Word, DEFAULT_GEMINI_MODEL)
             .unwrap();
         let id2 = storage
-            .insert_history("Good morning.", "早上好。", "en", "zh-CN", TranslateMode::Sentence, DEFAULT_GEMINI_MODEL)
+            .insert_history("Good morning.", "早上好。", "en", "zh-CN", TranslateMode::Screenshot, DEFAULT_GEMINI_MODEL)
             .unwrap();
 
-        assert_eq!(storage.list_history(None, false, 50).unwrap().len(), 2);
+        let all = storage.list_history(None, false, 50).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].mode, TranslateMode::Screenshot);
         assert_eq!(storage.list_history(Some("ephem"), false, 50).unwrap().len(), 1);
 
         assert!(storage.toggle_favorite(id1).unwrap());

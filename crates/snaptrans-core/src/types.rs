@@ -1,12 +1,13 @@
 use serde::{Deserialize, Serialize};
 
-/// 翻译模式：自动识别、词典释义或整句翻译
+/// 翻译模式：自动识别、词典释义、整句翻译或截图翻译
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TranslateMode {
     Auto,
     Word,
     Sentence,
+    Screenshot,
 }
 
 impl TranslateMode {
@@ -16,6 +17,7 @@ impl TranslateMode {
             Self::Auto => "auto",
             Self::Word => "word",
             Self::Sentence => "sentence",
+            Self::Screenshot => "screenshot",
         }
     }
 
@@ -24,6 +26,7 @@ impl TranslateMode {
         match value {
             "word" => Self::Word,
             "sentence" => Self::Sentence,
+            "screenshot" => Self::Screenshot,
             _ => Self::Auto,
         }
     }
@@ -68,6 +71,19 @@ pub struct HistoryRecord {
     pub created_at: String,
 }
 
+/// 默认全局截图翻译快捷键
+pub const DEFAULT_SHORTCUT_SCREENSHOT: &str = "Alt+S";
+/// 默认全局呼出主窗口快捷键
+pub const DEFAULT_SHORTCUT_TOGGLE_MAIN: &str = "Alt+Q";
+
+fn default_shortcut_screenshot() -> String {
+    DEFAULT_SHORTCUT_SCREENSHOT.to_string()
+}
+
+fn default_shortcut_toggle_main() -> String {
+    DEFAULT_SHORTCUT_TOGGLE_MAIN.to_string()
+}
+
 /// 应用全局设置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +93,10 @@ pub struct AppSettings {
     pub default_source_lang: String,
     pub default_target_lang: String,
     pub theme: String,
+    #[serde(default = "default_shortcut_screenshot")]
+    pub shortcut_screenshot: String,
+    #[serde(default = "default_shortcut_toggle_main")]
+    pub shortcut_toggle_main: String,
 }
 
 impl Default for AppSettings {
@@ -87,6 +107,8 @@ impl Default for AppSettings {
             default_source_lang: "auto".to_string(),
             default_target_lang: "zh-CN".to_string(),
             theme: "system".to_string(),
+            shortcut_screenshot: default_shortcut_screenshot(),
+            shortcut_toggle_main: default_shortcut_toggle_main(),
         }
     }
 }

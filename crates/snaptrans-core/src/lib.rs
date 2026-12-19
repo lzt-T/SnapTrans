@@ -1,12 +1,17 @@
 pub mod error;
+pub mod screenshot;
 pub mod storage;
 pub mod translator;
 pub mod types;
 
 pub use error::CoreError;
+pub use screenshot::{
+    join_blocks_text, sanitize_blocks, GeminiScreenshotTranslator, NormalizedRect,
+    ScreenshotTranslateRequest, ScreenshotTranslateResult, ScreenshotTranslator, TranslatedBlock,
+};
 pub use storage::Storage;
 pub use translator::{GeminiTranslator, DEFAULT_GEMINI_MODEL};
 pub use types::{
     resolve_translate_mode, AppSettings, HistoryRecord, TranslateMode, TranslateRequest,
-    TranslateStreamEvent,
+    TranslateStreamEvent, DEFAULT_SHORTCUT_SCREENSHOT, DEFAULT_SHORTCUT_TOGGLE_MAIN,
 };

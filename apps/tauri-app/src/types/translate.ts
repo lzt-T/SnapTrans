@@ -1,5 +1,5 @@
-/** 翻译模式：自动识别、词典释义或整句翻译 */
-export type TranslateMode = 'auto' | 'word' | 'sentence';
+/** 翻译模式：自动识别、词典释义、整句翻译或截图翻译 */
+export type TranslateMode = 'auto' | 'word' | 'sentence' | 'screenshot';
 
 /** 主题偏好 */
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -39,4 +39,38 @@ export interface AppSettings {
   defaultSourceLang: string;
   defaultTargetLang: string;
   theme: ThemeMode;
+  shortcutScreenshot: string;
+  shortcutToggleMain: string;
+}
+
+/** 归一化矩形坐标（0–1000） */
+export interface NormalizedRect {
+  yMin: number;
+  xMin: number;
+  yMax: number;
+  xMax: number;
+}
+
+/** 段落级截图翻译结果块 */
+export interface TranslatedBlock {
+  bbox: NormalizedRect | null;
+  source: string;
+  translation: string;
+  lineCount: number;
+  isHeading: boolean;
+}
+
+/** 截图翻译返回结果 */
+export interface ScreenshotTranslateResult {
+  blocks: TranslatedBlock[];
+  model: string;
+  historyId: number | null;
+}
+
+/** 相对比例裁剪框（各分量 0–1） */
+export interface CropRatio {
+  rx: number;
+  ry: number;
+  rw: number;
+  rh: number;
 }

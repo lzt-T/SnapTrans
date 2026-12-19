@@ -16,13 +16,15 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultSourceLang: 'auto',
   defaultTargetLang: 'zh-CN',
   theme: 'system',
+  shortcutScreenshot: 'Alt+S',
+  shortcutToggleMain: 'Alt+Q',
 };
 
 interface SettingsState {
   settings: AppSettings;
   loaded: boolean;
   loadSettings: () => Promise<void>;
-  updateSettings: (next: AppSettings) => Promise<void>;
+  updateSettings: (next: AppSettings) => Promise<string[]>;
 }
 
 /** 管理跨页面共享的应用设置与主题状态 */
@@ -42,8 +44,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   },
 
   updateSettings: async (next: AppSettings) => {
-    await saveSettings(next);
+    const warnings = await saveSettings(next);
     applyTheme(next.theme);
     set({ settings: next, loaded: true });
+    return warnings;
   },
 }));

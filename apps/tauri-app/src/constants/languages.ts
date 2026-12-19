@@ -33,6 +33,7 @@ export const MODE_LABEL_MAP: Record<TranslateMode, string> = {
   auto: '智能',
   word: '词典',
   sentence: '句子',
+  screenshot: '截图',
 };
 
 /** 翻译模式切换选项 */

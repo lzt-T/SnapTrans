@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -14,7 +15,27 @@ interface SettingsDialogProps {
   onClose: () => void;
 }
 
-/** 设置弹窗：配置访问密钥、翻译偏好与外观主题 */
+/** 将浏览器按键事件格式化为 Tauri 全局快捷键字符串（如 Alt+S、Ctrl+Shift+A） */
+function formatShortcutEvent(event: ReactKeyboardEvent<HTMLInputElement>): string | null {
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) {
+    return null;
+  }
+
+  const modifiers: string[] = [];
+  if (event.ctrlKey) modifiers.push('Ctrl');
+  if (event.altKey) modifiers.push('Alt');
+  if (event.shiftKey) modifiers.push('Shift');
+  if (event.metaKey) modifiers.push('Super');
+
+  if (modifiers.length === 0) {
+    return null;
+  }
+
+  const rawKey = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  return [...modifiers, rawKey].join('+');
+}
+
+/** 设置弹窗：配置访问密钥、翻译偏好、外观主题与全局快捷键 */
 export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
@@ -26,11 +47,17 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await updateSettings({
+      const warnings = await updateSettings({
         ...draft,
         geminiApiKey: draft.geminiApiKey.trim(),
+        shortcutScreenshot: draft.shortcutScreenshot.trim(),
+        shortcutToggleMain: draft.shortcutToggleMain.trim(),
       });
-      toast.success('设置已保存');
+      if (warnings.length > 0) {
+        toast.warning(`设置已保存，但快捷键存在冲突：${warnings.join('；')}`);
+      } else {
+        toast.success('设置已保存');
+      }
       onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败');
@@ -38,6 +65,25 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       setIsSaving(false);
     }
   };
+
+  /** 在快捷键输入框按下组合键时自动录制 */
+  const handleShortcutKeyDown =
+    (field: 'shortcutScreenshot' | 'shortcutToggleMain') =>
+    (event: ReactKeyboardEvent<HTMLInputElement>) => {
+      if (event.key === 'Backspace' || event.key === 'Delete') {
+        event.preventDefault();
+        setDraft((prev) => ({ ...prev, [field]: '' }));
+        return;
+      }
+      if (event.key === 'Tab' || event.key === 'Escape') {
+        return;
+      }
+      event.preventDefault();
+      const formatted = formatShortcutEvent(event);
+      if (formatted) {
+        setDraft((prev) => ({ ...prev, [field]: formatted }));
+      }
+    };
 
   /** 弹窗打开时同步最新已保存设置 */
   useEffect(() => {
@@ -113,6 +159,50 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               >
                 {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
+            </div>
+          </div>
+
+          {/* 全局快捷键 */}
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              快捷键（点击输入框后按下组合键录制）
+            </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="shortcut-screenshot"
+                  className="text-[11px] text-zinc-500 dark:text-zinc-400"
+                >
+                  截图翻译
+                </label>
+                <input
+                  id="shortcut-screenshot"
+                  type="text"
+                  readOnly
+                  value={draft.shortcutScreenshot}
+                  onKeyDown={handleShortcutKeyDown('shortcutScreenshot')}
+                  placeholder="未设置"
+                  className="w-full cursor-pointer rounded-xl bg-zinc-50 px-3 py-2 text-center text-xs font-medium text-zinc-800 ring-1 ring-zinc-200/80 outline-none transition-shadow focus:bg-white focus:ring-indigo-400 dark:bg-zinc-950 dark:text-zinc-100 dark:ring-zinc-800 dark:focus:bg-zinc-950 dark:focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="shortcut-toggle-main"
+                  className="text-[11px] text-zinc-500 dark:text-zinc-400"
+                >
+                  呼出主窗口
+                </label>
+                <input
+                  id="shortcut-toggle-main"
+                  type="text"
+                  readOnly
+                  value={draft.shortcutToggleMain}
+                  onKeyDown={handleShortcutKeyDown('shortcutToggleMain')}
+                  placeholder="未设置"
+                  className="w-full cursor-pointer rounded-xl bg-zinc-50 px-3 py-2 text-center text-xs font-medium text-zinc-800 ring-1 ring-zinc-200/80 outline-none transition-shadow focus:bg-white focus:ring-indigo-400 dark:bg-zinc-950 dark:text-zinc-100 dark:ring-zinc-800 dark:focus:bg-zinc-950 dark:focus:ring-indigo-500"
+                />
+              </div>
             </div>
           </div>
 

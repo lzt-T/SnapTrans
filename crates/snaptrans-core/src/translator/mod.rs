@@ -39,7 +39,7 @@ pub fn build_system_instruction(source_lang: &str, target_lang: &str, mode: Tran
             3. 1~2 句简短地道的双语例句\n\
             不要输出开场白、客套话或额外总结。"
         ),
-        TranslateMode::Sentence | TranslateMode::Auto => format!(
+        TranslateMode::Sentence | TranslateMode::Auto | TranslateMode::Screenshot => format!(
             "你是一名专业翻译。{source_hint}请将用户输入准确、自然地翻译为{target}，完整保留原文语气、格式与换行。\n\
             仅输出译文正文，不要添加解释、引号包裹或多余寒暄。"
         ),

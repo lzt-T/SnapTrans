@@ -8,7 +8,7 @@
 - [x] **词 / 句自动识别**：自动区分单词/短语（输出音标、词性释义与例句）与句子（自然译出正文），也可手动切换「智能 / 词典 / 句子」模式
 - [x] **历史记录与生词本**：本地 SQLite 持久化存储，支持防抖搜索、星标收藏、回填重试与清空未收藏记录
 - [x] **个性化设置**：本地保存 Gemini API Key、翻译风格（`gemini-4-hydrogen` / `gemini-3.5-flash-lite` / `gemini-4-neon`）、默认目标语言及浅色 / 深色 / 跟随系统主题
-- [ ] **桌面截图翻译（Phase 2）**：全局热键、托盘低内存驻留、框选截屏与多模态一步识译
+- [x] **桌面截图翻译（Phase 2）**：系统托盘低内存驻留（关窗销毁 WebView）、可自定义全局热键（默认 `Alt+S` / `Alt+Q`）、多屏高 DPI 比例裁剪、松手即译、模型无关段落级 `TranslatedBlock` 翻译（首版接入 Gemini），以及支持 100% 不透明边缘采色擦除 + 像素外扩吃残字 + 全局同级字号对齐 / 文本对照双视图与置顶的独立紧凑浮窗
 - [ ] **实时录音翻译（Phase 3）**：16kHz PCM 流式采集、实时声波与双语滚动字幕
 - [ ] **移动端划词翻译（Phase 4）**：Android `ACTION_PROCESS_TEXT` 弹窗与 iOS Share Extension（通过 UniFFI 直调 Rust 核心）
 
@@ -30,28 +30,32 @@ SnapTrans/
 │   └── snaptrans-core/               # 五端共享 Rust 核心库
 │       └── src/
 │           ├── error.rs              # 统一错误类型
-│           ├── types.rs              # 领域类型与词/句自动判定
+│           ├── types.rs              # 领域类型、词/句判定与快捷键默认配置
 │           ├── translator/           # Gemini Interactions API SSE 流式翻译
+│           ├── screenshot/           # 模型无关 ScreenshotTranslator 与 Gemini 段落级策略
 │           └── storage/              # SQLite 设置、历史与生词本存储
 └── apps/
     └── tauri-app/                    # Tauri 2.0 五端应用
         ├── vite.config.ts            # Vite 配置（开发端口 1425，@/ 别名）
         ├── src/
         │   ├── App.tsx               # 顶部导航与视图切换
+        │   ├── main.tsx              # 多窗口入口（?view=main | capture | popup）
         │   ├── pages/
         │   │   ├── translate/        # 词句翻译主界面与 Hook
-        │   │   └── history/          # 历史记录与生词本界面与 Hook
+        │   │   ├── history/          # 历史记录与生词本界面与 Hook
+        │   │   ├── capture/          # 全屏冻结遮罩框选页（松手即译）
+        │   │   └── screenshot-popup/ # 独立紧凑结果浮窗与 Canvas 采色重绘
         │   ├── components/
-        │   │   └── SettingsDialog/   # 设置弹窗
+        │   │   └── SettingsDialog/   # 设置弹窗（含全局快捷键录制）
         │   ├── services/             # Tauri invoke / Channel 封装
         │   ├── stores/               # 全局设置与主题 Store
         │   ├── constants/            # 语种、模型与模式配置
         │   └── types/                # 前端领域类型
         └── src-tauri/                # Tauri Rust 后端壳
             ├── tauri.conf.json       # 应用配置（devUrl: http://localhost:1425）
-            ├── capabilities/         # 窗口权限配置
+            ├── capabilities/         # 多窗口权限配置
             ├── icons/                # 应用图标
-            └── src/                  # Tauri Commands 与运行时入口
+            └── src/                  # Tauri Commands、托盘快捷键（tray.rs）与截屏裁剪（capture.rs）
 ```
 
 ## 本地开发与调试

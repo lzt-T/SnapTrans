@@ -1,17 +1,33 @@
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod capture;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod tray;
+
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use snaptrans_core::{
-    resolve_translate_mode, AppSettings, GeminiTranslator, HistoryRecord, Storage,
-    TranslateRequest, TranslateStreamEvent,
+    join_blocks_text, resolve_translate_mode, AppSettings, GeminiScreenshotTranslator,
+    GeminiTranslator, HistoryRecord, ScreenshotTranslateRequest, ScreenshotTranslateResult,
+    ScreenshotTranslator, Storage, TranslateMode, TranslateRequest, TranslateStreamEvent,
 };
-use tauri::ipc::Channel;
-use tauri::{Manager, State};
+use tauri::ipc::{Channel, Response};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
-/// 应用共享运行时状态，集中管理 SQLite 存储与 HTTP 连接池
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use capture::{crop_pending_capture, CropRatio, CroppedCapture, PendingCapture, ScreenCapturer, XcapCapturer};
+
+/// 应用共享运行时状态，集中管理存储、HTTP 连接池、截图缓存与退出标记
 pub struct AppState {
     pub storage: Storage,
     pub http_client: reqwest::Client,
+    pub is_quitting: AtomicBool,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub pending_capture: Mutex<Option<PendingCapture>>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub last_crop: Mutex<Option<CroppedCapture>>,
 }
 
 /// 发起词句流式翻译，通过 Tauri Channel 实时推送状态与增量文本
@@ -96,13 +112,47 @@ fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
     state.storage.get_settings().map_err(|e| e.to_string())
 }
 
-/// 保存应用设置
+/// 保存应用设置并在桌面端即时重注册全局快捷键，返回快捷键冲突警告列表
 #[tauri::command]
-fn save_settings(settings: AppSettings, state: State<'_, AppState>) -> Result<(), String> {
+fn save_settings(
+    settings: AppSettings,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
     state
         .storage
         .save_settings(&settings)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let warnings = tray::register_shortcuts(
+            &app,
+            &settings.shortcut_screenshot,
+            &settings.shortcut_toggle_main,
+        );
+        return Ok(warnings);
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
+
+/// 打开或聚焦主窗口（异步派发避免在 Windows 主线程重建 WebView2 死锁）
+#[tauri::command]
+async fn open_main_window(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        return tray::open_or_focus_main_window(&app);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(())
+    }
 }
 
 /// 查询翻译历史或生词本列表
@@ -140,7 +190,374 @@ fn clear_history(keep_favorites: bool, state: State<'_, AppState>) -> Result<(),
         .map_err(|e| e.to_string())
 }
 
-/// 构建并启动 Tauri 应用，兼容桌面端与移动端入口
+/// 禁用 Windows DWM 窗口打开放大/关闭缩小系统动画，避免全屏遮罩出现缩放重影跳动
+#[cfg(target_os = "windows")]
+fn disable_window_transitions(win: &tauri::WebviewWindow) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const std::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
+    if let Ok(hwnd) = win.hwnd() {
+        let disabled: i32 = 1;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd.0 as isize,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &disabled as *const i32 as *const std::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+}
+
+#[cfg(all(not(target_os = "windows"), not(any(target_os = "android", target_os = "ios"))))]
+fn disable_window_transitions(_win: &tauri::WebviewWindow) {}
+
+/// 触发桌面端截图捕获并拉起全屏冻结框选遮罩
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn start_screenshot_capture(app: &AppHandle) -> Result<(), String> {
+    let cursor_pos = app
+        .cursor_position()
+        .ok()
+        .map(|pos| (pos.x.round() as i32, pos.y.round() as i32));
+
+    let capturer = XcapCapturer;
+    let pending = capturer.capture_at_cursor(cursor_pos)?;
+    let phys_x = pending.monitor_x;
+    let phys_y = pending.monitor_y;
+    let phys_w = pending.raw_image.width();
+    let phys_h = pending.raw_image.height();
+    let logical_w = pending.logical_width;
+    let logical_h = pending.logical_height;
+
+    let state = app.state::<AppState>();
+    {
+        let mut slot = state
+            .pending_capture
+            .lock()
+            .map_err(|e| format!("截图状态锁异常：{e}"))?;
+        *slot = Some(pending);
+    }
+
+    if let Some(old_capture) = app.get_webview_window("capture") {
+        let _ = old_capture.hide();
+        let _ = old_capture.close();
+    }
+
+    // 先以透明隐藏态创建遮罩窗，禁用 DWM 动画并按物理像素 1:1 对齐真实显示器
+    let win = WebviewWindowBuilder::new(
+        app,
+        "capture",
+        WebviewUrl::App("index.html?view=capture".into()),
+    )
+    .title("SnapTrans 框选截图")
+    .position(f64::from(phys_x), f64::from(phys_y))
+    .inner_size(logical_w, logical_h)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .shadow(false)
+    .visible(false)
+    .build()
+    .map_err(|e| format!("创建框选遮罩窗口失败：{e}"))?;
+
+    disable_window_transitions(&win);
+    let _ = win.set_position(tauri::PhysicalPosition::new(phys_x, phys_y));
+    let _ = win.set_size(tauri::PhysicalSize::new(phys_w, phys_h));
+
+    Ok(())
+}
+
+/// 桌面端创建或更新独立紧凑截图翻译浮窗（必须在非主线程调用）
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn open_popup_window(
+    app: &AppHandle,
+    anchor_x: f64,
+    anchor_y: f64,
+    crop_w: u32,
+    crop_h: u32,
+) -> Result<(), String> {
+    if let Some(old_popup) = app.get_webview_window("popup") {
+        let _ = old_popup.close();
+    }
+
+    let theme = app
+        .try_state::<AppState>()
+        .and_then(|s| s.storage.get_settings().ok())
+        .map(|st| st.theme)
+        .unwrap_or_else(|| "system".to_string());
+
+    let popup_bg = match theme.as_str() {
+        "light" => tauri::window::Color(250, 250, 249, 255),
+        _ => tauri::window::Color(9, 9, 11, 255),
+    };
+
+    let win_w = (f64::from(crop_w) + 32.0).clamp(440.0, 720.0);
+    let win_h = (f64::from(crop_h) + 110.0).clamp(320.0, 620.0);
+
+    let mut builder = WebviewWindowBuilder::new(
+        app,
+        "popup",
+        WebviewUrl::App(format!("index.html?view=popup&theme={theme}").into()),
+    )
+    .title("SnapTrans 截图翻译")
+    .inner_size(win_w, win_h)
+    .min_inner_size(340.0, 240.0)
+    .decorations(false)
+    .background_color(popup_bg)
+    .always_on_top(true);
+
+    if anchor_x <= 0.0 && anchor_y <= 0.0 {
+        builder = builder.center();
+    } else {
+        builder = builder.position(anchor_x.max(0.0), anchor_y.max(0.0));
+    }
+
+    // 先以隐藏态创建浮窗并禁用 DWM 系统动画，避免与 CSS 动效叠加重影
+    let win = builder
+        .visible(false)
+        .build()
+        .map_err(|e| format!("创建结果浮窗失败：{e}"))?;
+
+    disable_window_transitions(&win);
+
+    Ok(())
+}
+
+/// 供主窗口按钮手动触发截图翻译
+#[tauri::command]
+async fn trigger_screenshot(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        return start_screenshot_capture(&app);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Err("当前平台暂不支持桌面框选截图".to_string())
+    }
+}
+
+/// 返回冻结遮罩使用的轻量 JPEG 预览字节（避免 base64 膨胀）
+#[tauri::command]
+fn get_capture_preview(state: State<'_, AppState>) -> Result<Response, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let guard = state
+            .pending_capture
+            .lock()
+            .map_err(|e| format!("截图状态锁异常：{e}"))?;
+        let pending = guard.as_ref().ok_or_else(|| "当前没有待框选的截图".to_string())?;
+        return Ok(Response::new(pending.preview_jpeg.clone()));
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = state;
+        Err("当前平台不支持".to_string())
+    }
+}
+
+/// 提交比例选区：裁剪原始无损图、释放整屏缓存，并异步销毁遮罩窗、打开结果浮窗
+#[tauri::command]
+async fn commit_capture_crop(
+    ratio: CropRatio,
+    anchor_x: f64,
+    anchor_y: f64,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let pending = {
+            let mut guard = state
+                .pending_capture
+                .lock()
+                .map_err(|e| format!("截图状态锁异常：{e}"))?;
+            guard.take().ok_or_else(|| "当前没有待框选的截图".to_string())?
+        };
+
+        let cropped = crop_pending_capture(pending, ratio)?;
+        let crop_w = cropped.width;
+        let crop_h = cropped.height;
+
+        {
+            let mut crop_guard = state
+                .last_crop
+                .lock()
+                .map_err(|e| format!("裁剪缓存锁异常：{e}"))?;
+            *crop_guard = Some(cropped);
+        }
+
+        // 先保持遮罩窗冻结定格，后台创建隐藏浮窗；待浮窗首帧就绪后由 present_popup_window 原子替换，消除松手断层闪烁
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(err) = open_popup_window(&app_clone, anchor_x, anchor_y, crop_w, crop_h) {
+                eprintln!("[SnapTrans] {err}");
+                if let Some(cap_win) = app_clone.get_webview_window("capture") {
+                    let _ = cap_win.close();
+                }
+            }
+        });
+        return Ok(());
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (ratio, anchor_x, anchor_y, app, state);
+        Err("当前平台不支持".to_string())
+    }
+}
+
+/// 原子切换窗口：在浮窗首帧准备完毕后立即显示浮窗并关闭背后的遮罩窗
+#[tauri::command]
+async fn present_popup_window(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Some(popup_win) = app.get_webview_window("popup") {
+            let _ = popup_win.show();
+            let _ = popup_win.set_focus();
+        }
+        if let Some(cap_win) = app.get_webview_window("capture") {
+            let _ = cap_win.hide();
+            let _ = cap_win.close();
+        }
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+    }
+    Ok(())
+}
+
+/// 取消框选：立即释放整屏缓存并异步关闭遮罩窗
+#[tauri::command]
+async fn cancel_capture(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Ok(mut guard) = state.pending_capture.lock() {
+            let _ = guard.take();
+        }
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(cap_win) = app_clone.get_webview_window("capture") {
+                let _ = cap_win.hide();
+                let _ = cap_win.close();
+            }
+        });
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state);
+    }
+    Ok(())
+}
+
+/// 返回最近一次裁剪图的 JPEG 二进制供结果浮窗原图重绘使用
+#[tauri::command]
+fn get_popup_image(state: State<'_, AppState>) -> Result<Response, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let guard = state
+            .last_crop
+            .lock()
+            .map_err(|e| format!("裁剪缓存锁异常：{e}"))?;
+        let crop = guard.as_ref().ok_or_else(|| "未找到裁剪截图".to_string())?;
+        return Ok(Response::new(crop.jpeg_bytes.clone()));
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = state;
+        Err("当前平台不支持".to_string())
+    }
+}
+
+/// 调用模型无关截图翻译策略执行段落级识图翻译并归档到历史记录
+#[tauri::command]
+async fn translate_screenshot(
+    target_lang: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ScreenshotTranslateResult, String> {
+    let settings = state.storage.get_settings().map_err(|e| e.to_string())?;
+    let api_key = settings.gemini_api_key.trim().to_string();
+    if api_key.is_empty() {
+        return Err("请先在设置中填写 Gemini API Key".to_string());
+    }
+
+    let image_jpeg_base64 = {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let guard = state
+                .last_crop
+                .lock()
+                .map_err(|e| format!("裁剪缓存锁异常：{e}"))?;
+            guard
+                .as_ref()
+                .ok_or_else(|| "未找到待翻译的截图".to_string())?
+                .jpeg_base64
+                .clone()
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            return Err("当前平台暂不支持桌面截图翻译".to_string());
+        }
+    };
+
+    let resolved_target = target_lang
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| settings.default_target_lang.clone());
+    let model = settings.gemini_model.clone();
+
+    let request = ScreenshotTranslateRequest {
+        image_jpeg_base64,
+        source_lang: "auto".to_string(),
+        target_lang: resolved_target.clone(),
+    };
+
+    let translator = GeminiScreenshotTranslator::new(state.http_client.clone());
+    let blocks = translator
+        .translate_screenshot(&api_key, &model, &request)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let history_id = if !blocks.is_empty() {
+        let (source_text, translated_text) = join_blocks_text(&blocks);
+        if !source_text.is_empty() || !translated_text.is_empty() {
+            Some(
+                state
+                    .storage
+                    .insert_history(
+                        &source_text,
+                        &translated_text,
+                        "auto",
+                        &resolved_target,
+                        TranslateMode::Screenshot,
+                        &model,
+                    )
+                    .map_err(|e| e.to_string())?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    Ok(ScreenshotTranslateResult {
+        blocks,
+        model,
+        history_id,
+    })
+}
+
+/// 构建并启动 Tauri 应用，桌面端关窗销毁 WebView 并保留托盘低内存驻留
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let http_client = reqwest::Client::builder()
@@ -148,7 +565,12 @@ pub fn run() {
         .build()
         .expect("初始化 HTTP 客户端失败");
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+
+    let app = builder
         .setup(move |app| {
             let data_dir = app
                 .path()
@@ -158,22 +580,69 @@ pub fn run() {
 
             let db_path = data_dir.join("snaptrans.db");
             let storage = Storage::open(&db_path)?;
+            let initial_settings = storage.get_settings().unwrap_or_default();
 
             app.manage(AppState {
                 storage,
                 http_client,
+                is_quitting: AtomicBool::new(false),
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                pending_capture: Mutex::new(None),
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                last_crop: Mutex::new(None),
             });
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                tray::setup_tray(app.handle())?;
+                let warnings = tray::register_shortcuts(
+                    app.handle(),
+                    &initial_settings.shortcut_screenshot,
+                    &initial_settings.shortcut_toggle_main,
+                );
+                for warn in warnings {
+                    eprintln!("[SnapTrans] {warn}");
+                }
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             translate_stream,
             get_settings,
             save_settings,
+            open_main_window,
             list_history,
             toggle_favorite,
             delete_history,
-            clear_history
+            clear_history,
+            trigger_screenshot,
+            get_capture_preview,
+            commit_capture_crop,
+            present_popup_window,
+            cancel_capture,
+            get_popup_image,
+            translate_screenshot
         ])
-        .run(tauri::generate_context!())
-        .expect("启动 SnapTrans 失败");
+        .build(tauri::generate_context!())
+        .expect("构建 SnapTrans 失败");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { api, .. } = event {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let should_quit = app_handle
+                    .try_state::<AppState>()
+                    .map(|s| s.is_quitting.load(Ordering::SeqCst))
+                    .unwrap_or(false);
+                if !should_quit {
+                    api.prevent_exit();
+                }
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            {
+                let _ = (app_handle, api);
+            }
+        }
+    });
 }

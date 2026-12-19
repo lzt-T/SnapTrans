@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { History, Languages, Settings } from 'lucide-react';
-import { Toaster } from 'sonner';
+import { History, Languages, ScanText, Settings } from 'lucide-react';
+import { toast, Toaster } from 'sonner';
 import SettingsDialog from '@/components/SettingsDialog';
 import HistoryPage from '@/pages/history';
 import TranslatePage from '@/pages/translate';
+import { triggerScreenshot } from '@/services/translateService';
 import { applyTheme, useSettingsStore } from '@/stores/useSettingsStore';
 import type { HistoryRecord } from '@/types/translate';
 
@@ -26,6 +27,14 @@ export default function App() {
   const handleRestoredHandled = useCallback(() => {
     setRestoredRecord(null);
   }, []);
+
+  const handleQuickScreenshot = async () => {
+    try {
+      await triggerScreenshot();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '启动截图失败');
+    }
+  };
 
   /** 启动时加载持久化设置 */
   useEffect(() => {
@@ -84,15 +93,27 @@ export default function App() {
           </button>
         </nav>
 
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(true)}
-          aria-label="打开设置"
-          title="设置"
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-zinc-500 transition-all hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
-        >
-          <Settings className="h-[18px] w-[18px]" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void handleQuickScreenshot()}
+            aria-label="截图翻译"
+            title="截图翻译"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-zinc-500 transition-all hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+          >
+            <ScanText className="h-[18px] w-[18px]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="打开设置"
+            title="设置"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-zinc-500 transition-all hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+          >
+            <Settings className="h-[18px] w-[18px]" />
+          </button>
+        </div>
       </header>
 
       <main className="min-h-0 flex-1 overflow-hidden">
