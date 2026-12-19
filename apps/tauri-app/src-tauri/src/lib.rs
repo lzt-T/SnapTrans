@@ -2,6 +2,7 @@
 mod capture;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod tray;
+mod updater;
 
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,16 +22,35 @@ use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilde
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use capture::{crop_pending_capture, CropRatio, CroppedCapture, PendingCapture, ScreenCapturer, XcapCapturer};
 
-/// 应用共享运行时状态，集中管理存储、HTTP 连接池、截图缓存、活跃语音会话与退出标记
+/// 应用共享运行时状态，集中管理存储、HTTP 连接池、截图缓存、活跃语音会话、更新状态与退出标记
 pub struct AppState {
     pub storage: Storage,
     pub http_client: reqwest::Client,
     pub is_quitting: AtomicBool,
     pub active_voice: tokio::sync::Mutex<Option<VoiceSessionHandle>>,
+    pub updater: updater::UpdaterManager,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub tray_update_item: Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub pending_capture: Mutex<Option<PendingCapture>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub last_crop: Mutex<Option<CroppedCapture>>,
+}
+
+/// 桌面端退出前统一清理：停止活跃语音会话、注销全局快捷键并解除驻留退出拦截
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn prepare_for_quit(app: &AppHandle) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+    if let Some(state) = app.try_state::<AppState>() {
+        state.is_quitting.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = state.active_voice.try_lock() {
+            if let Some(handle) = guard.take() {
+                handle.stop_nonblocking();
+            }
+        }
+    }
+    let _ = app.global_shortcut().unregister_all();
 }
 
 /// 发起词句流式翻译，通过 Tauri Channel 实时推送状态与增量文本
@@ -662,6 +682,48 @@ fn save_voice_history(
         .map_err(|e| e.to_string())
 }
 
+/// 返回当前应用版本号
+#[tauri::command]
+fn get_app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// 读取当前更新状态快照（主窗口重建后用于恢复最新状态）
+#[tauri::command]
+fn get_update_state(state: State<'_, AppState>) -> updater::UpdateStateSnapshot {
+    state.updater.get_snapshot()
+}
+
+/// 消费托盘点击「检查更新 / 发现新版本」留下的待打开弹窗标记
+#[tauri::command]
+fn consume_pending_update_dialog(state: State<'_, AppState>) -> bool {
+    state.updater.consume_pending_open_dialog()
+}
+
+/// 执行更新检查（支持手动与自动静默模式）
+#[tauri::command]
+async fn check_for_update(
+    manual: bool,
+    app: AppHandle,
+) -> Result<updater::UpdateStateSnapshot, String> {
+    updater::check_for_update_inner(&app, manual).await
+}
+
+/// 下载并安装当前可用的更新包
+#[tauri::command]
+async fn download_and_install_update(app: AppHandle) -> Result<(), String> {
+    updater::download_and_install_inner(&app).await
+}
+
+/// 忽略指定更新版本，后续自动检查不再主动提醒
+#[tauri::command]
+async fn ignore_update_version(
+    version: String,
+    app: AppHandle,
+) -> Result<updater::UpdateStateSnapshot, String> {
+    updater::ignore_version_inner(&app, version).await
+}
+
 /// 解析应用数据目录；iOS 端优先读取 App Group 共享容器以便与 Share Extension 互通 snaptrans.db
 fn resolve_data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
     #[cfg(target_os = "ios")]
@@ -689,7 +751,13 @@ pub fn run() {
     let builder = tauri::Builder::default();
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    let builder = builder
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_apk_installer::init());
 
     let app = builder
         .setup(move |app| {
@@ -699,12 +767,16 @@ pub fn run() {
             let db_path = data_dir.join("snaptrans.db");
             let storage = Storage::open(&db_path)?;
             let initial_settings = storage.get_settings().unwrap_or_default();
+            let current_version = app.package_info().version.to_string();
 
             app.manage(AppState {
                 storage,
                 http_client,
                 is_quitting: AtomicBool::new(false),
                 active_voice: tokio::sync::Mutex::new(None),
+                updater: updater::UpdaterManager::new(current_version),
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                tray_update_item: Mutex::new(None),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 pending_capture: Mutex::new(None),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -723,6 +795,8 @@ pub fn run() {
                     eprintln!("[SnapTrans] {warn}");
                 }
             }
+
+            updater::spawn_background_checker(app.handle().clone());
 
             Ok(())
         })
@@ -745,7 +819,13 @@ pub fn run() {
             start_voice_session,
             push_voice_audio,
             stop_voice_session,
-            save_voice_history
+            save_voice_history,
+            get_app_version,
+            get_update_state,
+            consume_pending_update_dialog,
+            check_for_update,
+            download_and_install_update,
+            ignore_update_version
         ])
         .build(tauri::generate_context!())
         .expect("构建 SnapTrans 失败");

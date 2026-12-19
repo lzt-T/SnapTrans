@@ -1,24 +1,50 @@
-use std::sync::atomic::Ordering;
-
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+use crate::updater::{
+    check_for_update_inner, UpdateStatus, EVENT_UPDATE_OPEN_DIALOG,
+};
 use crate::AppState;
 
 /// 系统托盘菜单项标识
 const MENU_OPEN_MAIN: &str = "open_main";
 const MENU_SCREENSHOT: &str = "screenshot";
+const MENU_CHECK_UPDATE: &str = "check_update";
 const MENU_QUIT: &str = "quit";
 
-/// 初始化系统托盘图标与菜单（「打开主窗口」「截图翻译」「退出」）
+/// 根据是否存在可更新版本动态更新托盘菜单项文案
+pub fn set_update_menu_label(app: &AppHandle, available_version: Option<&str>) {
+    let label = match available_version {
+        Some(ver) if !ver.trim().is_empty() => {
+            format!("发现新版本 v{}", ver.trim().trim_start_matches(['v', 'V']))
+        }
+        _ => "检查更新".to_string(),
+    };
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(guard) = state.tray_update_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let _ = item.set_text(label);
+            }
+        }
+    }
+}
+
+/// 初始化系统托盘图标与菜单（「打开主窗口」「截图翻译」「检查更新」「退出」）
 pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let open_main = MenuItem::with_id(app, MENU_OPEN_MAIN, "打开主窗口", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, MENU_SCREENSHOT, "截图翻译", true, None::<&str>)?;
+    let check_update = MenuItem::with_id(app, MENU_CHECK_UPDATE, "检查更新", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_main, &screenshot, &quit])?;
+    let menu = Menu::with_items(app, &[&open_main, &screenshot, &check_update, &quit])?;
+
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut guard) = state.tray_update_item.lock() {
+            *guard = Some(check_update.clone());
+        }
+    }
 
     let icon = Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
 
@@ -40,16 +66,33 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     let _ = crate::start_screenshot_capture(&app_clone);
                 });
             }
-            MENU_QUIT => {
-                if let Some(state) = app.try_state::<AppState>() {
-                    state.is_quitting.store(true, Ordering::SeqCst);
-                    if let Ok(mut guard) = state.active_voice.try_lock() {
-                        if let Some(handle) = guard.take() {
-                            handle.stop_nonblocking();
-                        }
+            MENU_CHECK_UPDATE => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let has_active_update = app_clone
+                        .try_state::<AppState>()
+                        .map(|s| {
+                            s.updater.mark_pending_open_dialog();
+                            matches!(
+                                s.updater.get_snapshot().status,
+                                UpdateStatus::Available
+                                    | UpdateStatus::Downloading
+                                    | UpdateStatus::Installing
+                                    | UpdateStatus::NeedsPermission
+                            )
+                        })
+                        .unwrap_or(false);
+
+                    let _ = open_or_focus_main_window(&app_clone);
+                    let _ = app_clone.emit(EVENT_UPDATE_OPEN_DIALOG, ());
+
+                    if !has_active_update {
+                        let _ = check_for_update_inner(&app_clone, true).await;
                     }
-                }
-                let _ = app.global_shortcut().unregister_all();
+                });
+            }
+            MENU_QUIT => {
+                crate::prepare_for_quit(app);
                 app.exit(0);
             }
             _ => {}

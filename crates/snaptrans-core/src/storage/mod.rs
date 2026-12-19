@@ -16,6 +16,8 @@ const KEY_DEFAULT_TARGET_LANG: &str = "default_target_lang";
 const KEY_THEME: &str = "theme";
 const KEY_SHORTCUT_SCREENSHOT: &str = "shortcut_screenshot";
 const KEY_SHORTCUT_TOGGLE_MAIN: &str = "shortcut_toggle_main";
+const KEY_AUTO_CHECK_UPDATES: &str = "auto_check_updates";
+const KEY_IGNORED_UPDATE_VERSION: &str = "ignored_update_version";
 
 /// 基于 SQLite 的本地持久化存储，管理设置、翻译历史与生词本
 pub struct Storage {
@@ -86,6 +88,10 @@ impl Storage {
                 KEY_THEME => settings.theme = value,
                 KEY_SHORTCUT_SCREENSHOT => settings.shortcut_screenshot = value,
                 KEY_SHORTCUT_TOGGLE_MAIN => settings.shortcut_toggle_main = value,
+                KEY_AUTO_CHECK_UPDATES => {
+                    settings.auto_check_updates = !matches!(value.trim(), "false" | "0");
+                }
+                KEY_IGNORED_UPDATE_VERSION => settings.ignored_update_version = value,
                 _ => {}
             }
         }
@@ -102,6 +108,7 @@ impl Storage {
             settings.gemini_model.trim()
         };
 
+        let auto_check_value = if settings.auto_check_updates { "true" } else { "false" };
         let pairs = [
             (KEY_GEMINI_API_KEY, settings.gemini_api_key.trim()),
             (KEY_GEMINI_MODEL, model),
@@ -110,6 +117,8 @@ impl Storage {
             (KEY_THEME, settings.theme.as_str()),
             (KEY_SHORTCUT_SCREENSHOT, settings.shortcut_screenshot.trim()),
             (KEY_SHORTCUT_TOGGLE_MAIN, settings.shortcut_toggle_main.trim()),
+            (KEY_AUTO_CHECK_UPDATES, auto_check_value),
+            (KEY_IGNORED_UPDATE_VERSION, settings.ignored_update_version.trim()),
         ];
 
         for (key, value) in pairs {
@@ -264,6 +273,8 @@ mod tests {
         assert_eq!(initial.theme, "system");
         assert_eq!(initial.shortcut_screenshot, "Alt+S");
         assert_eq!(initial.shortcut_toggle_main, "Alt+Q");
+        assert!(initial.auto_check_updates);
+        assert_eq!(initial.ignored_update_version, "");
 
         let updated = AppSettings {
             gemini_api_key: "  test-key  ".to_string(),
@@ -273,6 +284,8 @@ mod tests {
             theme: "dark".to_string(),
             shortcut_screenshot: "  Ctrl+Shift+S ".to_string(),
             shortcut_toggle_main: "Alt+W".to_string(),
+            auto_check_updates: false,
+            ignored_update_version: "  v0.2.0 ".to_string(),
         };
         storage.save_settings(&updated).unwrap();
 
@@ -282,6 +295,8 @@ mod tests {
         assert_eq!(loaded.theme, "dark");
         assert_eq!(loaded.shortcut_screenshot, "Ctrl+Shift+S");
         assert_eq!(loaded.shortcut_toggle_main, "Alt+W");
+        assert!(!loaded.auto_check_updates);
+        assert_eq!(loaded.ignored_update_version, "v0.2.0");
     }
 
     #[test]

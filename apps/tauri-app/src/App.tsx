@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { History, Languages, Mic, ScanText, Settings } from 'lucide-react';
+import { ArrowUpCircle, History, Languages, Mic, ScanText, Settings } from 'lucide-react';
 import { toast, Toaster } from 'sonner';
 import SettingsDialog from '@/components/SettingsDialog';
+import UpdateDialog from '@/components/UpdateDialog';
 import HistoryPage from '@/pages/history';
 import TranslatePage from '@/pages/translate';
 import VoicePage from '@/pages/voice';
 import { triggerScreenshot } from '@/services/translateService';
 import { applyTheme, useSettingsStore } from '@/stores/useSettingsStore';
+import { useUpdateStore } from '@/stores/useUpdateStore';
 import type { HistoryRecord } from '@/types/translate';
 
 type ActiveTab = 'translate' | 'voice' | 'history';
@@ -19,6 +21,31 @@ export default function App() {
 
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const theme = useSettingsStore((s) => s.settings.theme);
+  const updateSnapshot = useUpdateStore((s) => s.snapshot);
+  const initUpdateBridge = useUpdateStore((s) => s.initUpdateBridge);
+  const setUpdateDialogOpen = useUpdateStore((s) => s.setDialogOpen);
+
+  const showUpdateBadge =
+    updateSnapshot.status === 'available' ||
+    updateSnapshot.status === 'downloading' ||
+    updateSnapshot.status === 'installing' ||
+    updateSnapshot.status === 'needsPermission';
+
+  const updateBadgeText = (() => {
+    if (updateSnapshot.status === 'downloading') {
+      const pct =
+        updateSnapshot.totalBytes && updateSnapshot.totalBytes > 0
+          ? Math.min(
+              100,
+              Math.round((updateSnapshot.downloadedBytes / updateSnapshot.totalBytes) * 100),
+            )
+          : null;
+      return pct !== null ? `${pct}%` : '下载中';
+    }
+    if (updateSnapshot.status === 'installing') return '安装中';
+    if (updateSnapshot.status === 'needsPermission') return '待授权';
+    return updateSnapshot.availableVersion ? `v${updateSnapshot.availableVersion}` : '新版本';
+  })();
 
   const handleRestoreRecord = (record: HistoryRecord) => {
     setRestoredRecord(record);
@@ -41,6 +68,11 @@ export default function App() {
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
+
+  /** 订阅后端更新状态并恢复待展示的更新弹窗 */
+  useEffect(() => {
+    return initUpdateBridge();
+  }, [initUpdateBridge]);
 
   /** 跟随系统主题时监听系统配色变化 */
   useEffect(() => {
@@ -107,6 +139,19 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-1">
+          {showUpdateBadge && (
+            <button
+              type="button"
+              onClick={() => setUpdateDialogOpen(true)}
+              aria-label="查看新版本更新"
+              title="发现新版本，点击查看"
+              className="mr-1 flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200/80 transition-all hover:bg-indigo-100 active:scale-95 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/40 dark:hover:bg-indigo-500/25"
+            >
+              <ArrowUpCircle className="h-3.5 w-3.5" />
+              <span>{updateBadgeText}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => void handleQuickScreenshot()}
@@ -144,6 +189,7 @@ export default function App() {
       </main>
 
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <UpdateDialog />
       <Toaster position="top-center" richColors closeButton={false} />
     </div>
   );

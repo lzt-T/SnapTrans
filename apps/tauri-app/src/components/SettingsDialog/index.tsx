@@ -8,6 +8,7 @@ import {
   THEME_OPTIONS,
 } from '@/constants/languages';
 import { useSettingsStore } from '@/stores/useSettingsStore';
+import { useUpdateStore } from '@/stores/useUpdateStore';
 import type { AppSettings } from '@/types/translate';
 
 interface SettingsDialogProps {
@@ -39,10 +40,38 @@ function formatShortcutEvent(event: ReactKeyboardEvent<HTMLInputElement>): strin
 export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
+  const updateSnapshot = useUpdateStore((s) => s.snapshot);
+  const checkUpdateManual = useUpdateStore((s) => s.checkUpdateManual);
+  const setUpdateDialogOpen = useUpdateStore((s) => s.setDialogOpen);
 
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [showKey, setShowKey] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  const hasAvailableUpdate =
+    updateSnapshot.status === 'available' ||
+    updateSnapshot.status === 'downloading' ||
+    updateSnapshot.status === 'installing' ||
+    updateSnapshot.status === 'needsPermission';
+  const isCheckingUpdate = updateSnapshot.status === 'checking';
+
+  const handleCheckUpdate = async () => {
+    if (hasAvailableUpdate) {
+      setUpdateDialogOpen(true);
+      onClose();
+      return;
+    }
+    try {
+      const next = await checkUpdateManual();
+      if (next.status === 'upToDate') {
+        toast.success('当前已是最新版本');
+      } else if (next.status === 'available') {
+        onClose();
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '检查更新失败，请稍后重试');
+    }
+  };
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -289,6 +318,60 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 );
               })}
             </div>
+          </div>
+
+          {/* 软件更新 */}
+          <div className="flex flex-col gap-2.5 rounded-2xl bg-zinc-50/80 p-3.5 ring-1 ring-zinc-200/70 dark:bg-zinc-950/70 dark:ring-zinc-800">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col">
+                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  软件更新
+                </span>
+                <span className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {updateSnapshot.currentVersion
+                    ? `当前版本 v${updateSnapshot.currentVersion}`
+                    : '自动检查并提示可用更新'}
+                  {updateSnapshot.availableVersion && hasAvailableUpdate
+                    ? ` · 新版本 v${updateSnapshot.availableVersion}`
+                    : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={isCheckingUpdate}
+                onClick={() => void handleCheckUpdate()}
+                className="flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-800 shadow-xs ring-1 ring-zinc-200/80 transition-all hover:bg-zinc-100 active:scale-[0.98] disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-100 dark:ring-zinc-700 dark:hover:bg-zinc-700"
+              >
+                {isCheckingUpdate && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {hasAvailableUpdate ? '查看新版本' : '检查更新'}
+              </button>
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between pt-1 text-xs text-zinc-600 dark:text-zinc-400">
+              <span>自动检查更新</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.autoCheckUpdates}
+                onClick={() =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    autoCheckUpdates: !prev.autoCheckUpdates,
+                  }))
+                }
+                className={`relative h-5 w-9 cursor-pointer rounded-full transition-colors ${
+                  draft.autoCheckUpdates
+                    ? 'bg-indigo-600 dark:bg-indigo-500'
+                    : 'bg-zinc-300 dark:bg-zinc-700'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                    draft.autoCheckUpdates ? 'translate-x-4' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </label>
           </div>
         </div>
 

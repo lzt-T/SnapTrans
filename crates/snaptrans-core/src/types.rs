@@ -87,6 +87,10 @@ fn default_shortcut_toggle_main() -> String {
     DEFAULT_SHORTCUT_TOGGLE_MAIN.to_string()
 }
 
+fn default_auto_check_updates() -> bool {
+    true
+}
+
 /// 应用全局设置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +104,12 @@ pub struct AppSettings {
     pub shortcut_screenshot: String,
     #[serde(default = "default_shortcut_toggle_main")]
     pub shortcut_toggle_main: String,
+    /// 启动或后台驻留时是否自动静默检查更新
+    #[serde(default = "default_auto_check_updates")]
+    pub auto_check_updates: bool,
+    /// 用户主动忽略的更新版本号（空字符串表示未忽略）
+    #[serde(default)]
+    pub ignored_update_version: String,
 }
 
 impl Default for AppSettings {
@@ -112,6 +122,8 @@ impl Default for AppSettings {
             theme: "system".to_string(),
             shortcut_screenshot: default_shortcut_screenshot(),
             shortcut_toggle_main: default_shortcut_toggle_main(),
+            auto_check_updates: default_auto_check_updates(),
+            ignored_update_version: String::new(),
         }
     }
 }

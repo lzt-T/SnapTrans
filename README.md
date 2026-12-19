@@ -115,3 +115,15 @@ cd ../..
 ```
 
 iOS 需在 macOS / Xcode 环境下执行 `./scripts/build-ios-ffi.sh` 生成 `SnapTransFFI.xcframework` 与 Swift 绑定，并将 `apps/tauri-app/mobile/ios/ShareExtension/` 作为 Share Extension Target 添加至 Xcode 工程（主 App 与扩展均开启 App Group `group.com.snaptrans.app`）。
+
+### 5. 自动更新与全平台发版
+
+- **桌面端（Windows / macOS / Linux）**：基于 `tauri-plugin-updater` 读取 `releases/latest/download/latest.json`，校验 Ed25519 数字签名并在安装前自动停止活跃语音会话、注销全局快捷键与解除托盘驻留退出拦截。
+- **Android**：读取静态清单 `releases/latest/download/android-latest.json`，流式下载 APK 并校验 SHA-256 摘要，校验通过后由本地插件 `crates/tauri-plugin-apk-installer`（`FileProvider` + `REQUEST_INSTALL_PACKAGES`）拉起系统安装器完成覆盖升级。
+- **GitHub Actions Secrets**（位于仓库 `Settings -> Secrets and variables -> Actions`）：
+  - `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+  - `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`
+- **发版步骤**：
+  1. 同步更新三处版本号：`Cargo.toml`（`[workspace.package].version`）、`apps/tauri-app/package.json`、`apps/tauri-app/src-tauri/tauri.conf.json`。
+  2. 提交变更并推送匹配 tag（例如 `git tag v0.2.0 && git push origin v0.2.0`）。
+  3. `.github/workflows/release.yml` 自动校验版本一致性，并行构建 Windows / macOS（arm64 & x64）/ Linux / Android ARM64 并上传至草稿 Release；全平台完成后原子切换为正式发布，同时产出 `latest.json` 与 `android-latest.json`。

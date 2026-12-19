@@ -18,6 +18,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   shortcutScreenshot: 'Alt+S',
   shortcutToggleMain: 'Alt+Q',
+  autoCheckUpdates: true,
+  ignoredUpdateVersion: '',
 };
 
 interface SettingsState {

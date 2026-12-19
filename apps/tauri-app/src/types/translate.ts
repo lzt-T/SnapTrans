@@ -41,6 +41,8 @@ export interface AppSettings {
   theme: ThemeMode;
   shortcutScreenshot: string;
   shortcutToggleMain: string;
+  autoCheckUpdates: boolean;
+  ignoredUpdateVersion: string;
 }
 
 /** 归一化矩形坐标（0–1000） */

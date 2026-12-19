@@ -2,6 +2,7 @@
 members = [
   "crates/snaptrans-core",
   "crates/snaptrans-ffi",
+  "crates/tauri-plugin-apk-installer",
   "apps/tauri-app/src-tauri",
 ]
 resolver = "2"

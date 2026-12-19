@@ -1,0 +1,188 @@
+/**
+ * 跨平台 Android CI 资产注入脚本（幂等）：
+ * 1. 复制 libsnaptrans_ffi.so 至 jniLibs/arm64-v8a
+ * 2. 复制 UniFFI Kotlin 绑定与 ProcessTextActivity 源码
+ * 3. 复制透明浮窗主题样式 styles-snaptrans-popup.xml
+ * 4. 将 AndroidManifest.process-text.snippet.xml 合并进 AndroidManifest.xml
+ * 5. 若提供 ANDROID_KEYSTORE_PATH 环境变量，为 build.gradle.kts 写入 release 签名配置
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const repoRoot = path.resolve(__dirname, '..');
+
+const genAndroidDir = path.join(repoRoot, 'apps', 'tauri-app', 'src-tauri', 'gen', 'android');
+const genAndroidMain = path.join(genAndroidDir, 'app', 'src', 'main');
+
+/** 递归复制目录（覆盖已存在文件） */
+function copyDirRecursive(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
+/** 幂等合并 ProcessTextActivity 片段到 AndroidManifest.xml */
+function mergeManifestSnippet(manifestPath, snippetPath) {
+  const manifest = fs.readFileSync(manifestPath, 'utf8');
+  if (manifest.includes('android:name=".ProcessTextActivity"')) {
+    console.log('[SnapTrans] AndroidManifest.xml 已包含 ProcessTextActivity，跳过合并');
+    return;
+  }
+
+  const snippet = fs
+    .readFileSync(snippetPath, 'utf8')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .trim();
+
+  const closingTag = '</application>';
+  const idx = manifest.lastIndexOf(closingTag);
+  if (idx === -1) {
+    throw new Error(`未在 ${manifestPath} 中找到 ${closingTag}`);
+  }
+
+  const indentedSnippet = snippet
+    .split('\n')
+    .map((line) => (line.trim() ? `        ${line}` : ''))
+    .join('\n');
+
+  const updated = `${manifest.slice(0, idx)}${indentedSnippet}\n    ${manifest.slice(idx)}`;
+  fs.writeFileSync(manifestPath, updated, 'utf8');
+  console.log('[SnapTrans] 已将 ProcessTextActivity 合并至 AndroidManifest.xml');
+}
+
+/** 幂等为 build.gradle.kts 注入 UniFFI Kotlin 运行时所需的 JNA 依赖 */
+function ensureJnaDependency(gradlePath) {
+  let content = fs.readFileSync(gradlePath, 'utf8');
+  if (content.includes('net.java.dev.jna:jna')) {
+    console.log('[SnapTrans] build.gradle.kts 已包含 JNA 依赖，跳过注入');
+    return;
+  }
+
+  const depsRegex = /(^[ \t]*dependencies\s*\{)/m;
+  if (!depsRegex.test(content)) {
+    throw new Error(`未在 ${gradlePath} 中找到 dependencies 区块`);
+  }
+  content = content.replace(
+    depsRegex,
+    '$1\n    implementation("net.java.dev.jna:jna:5.15.0@aar")',
+  );
+  fs.writeFileSync(gradlePath, content, 'utf8');
+  console.log('[SnapTrans] 已为 build.gradle.kts 注入 JNA 依赖');
+}
+
+/** 幂等为 build.gradle.kts 配置 release 签名（仅在 CI 提供 keystore 路径时生效） */
+function configureReleaseSigning(gradlePath) {
+  const keystorePath = process.env.ANDROID_KEYSTORE_PATH;
+  if (!keystorePath) {
+    console.log('[SnapTrans] 未设置 ANDROID_KEYSTORE_PATH，跳过 release 签名注入');
+    return;
+  }
+
+  const storePassword = process.env.ANDROID_KEYSTORE_PASSWORD ?? '';
+  const keyAlias = process.env.ANDROID_KEY_ALIAS ?? '';
+  const keyPassword = process.env.ANDROID_KEY_PASSWORD ?? '';
+  if (!storePassword || !keyAlias || !keyPassword) {
+    throw new Error('缺少 ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD');
+  }
+
+  let content = fs.readFileSync(gradlePath, 'utf8');
+  if (content.includes('signingConfigs.getByName("release")')) {
+    console.log('[SnapTrans] build.gradle.kts 已包含 release 签名配置，跳过注入');
+    return;
+  }
+
+  const normalizedKeystorePath = keystorePath.replace(/\\/g, '/');
+  const signingBlock = `
+    signingConfigs {
+        create("release") {
+            storeFile = file("${normalizedKeystorePath}")
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+`;
+
+  // 将 signingConfigs 插入 buildTypes { 之前（兼容任意缩进）
+  const buildTypesRegex = /(^[ \t]*buildTypes\s*\{)/m;
+  if (!buildTypesRegex.test(content)) {
+    throw new Error(`未在 ${gradlePath} 中找到 buildTypes 区块`);
+  }
+  content = content.replace(buildTypesRegex, `${signingBlock}\n$1`);
+
+  // 为 release buildType 绑定 signingConfig
+  const releaseBlockRegex = /(getByName\("release"\)\s*\{|release\s*\{)/;
+  if (!releaseBlockRegex.test(content)) {
+    throw new Error(`未在 ${gradlePath} 中找到 release buildType`);
+  }
+  content = content.replace(
+    releaseBlockRegex,
+    '$1\n            signingConfig = signingConfigs.getByName("release")',
+  );
+
+  fs.writeFileSync(gradlePath, content, 'utf8');
+  console.log('[SnapTrans] 已为 build.gradle.kts 注入 release 签名配置');
+}
+
+function main() {
+  if (!fs.existsSync(genAndroidMain)) {
+    throw new Error(`未检测到 ${genAndroidMain}，请先运行 tauri android init`);
+  }
+
+  const soPath = path.join(
+    repoRoot,
+    'target',
+    'aarch64-linux-android',
+    'release',
+    'libsnaptrans_ffi.so',
+  );
+  const kotlinOut = path.join(repoRoot, 'target', 'uniffi-bindings', 'kotlin');
+  const mobileAndroidDir = path.join(repoRoot, 'apps', 'tauri-app', 'mobile', 'android');
+  const javaSrcDir = path.join(mobileAndroidDir, 'src', 'main', 'java');
+  const stylesSrcPath = path.join(mobileAndroidDir, 'src', 'main', 'res', 'values', 'styles.xml');
+  const manifestSnippetPath = path.join(mobileAndroidDir, 'AndroidManifest.process-text.snippet.xml');
+
+  if (!fs.existsSync(soPath)) {
+    throw new Error(`未找到构建产物：${soPath}`);
+  }
+
+  const jniDir = path.join(genAndroidMain, 'jniLibs', 'arm64-v8a');
+  const javaDir = path.join(genAndroidMain, 'java');
+  const resDir = path.join(genAndroidMain, 'res', 'values');
+
+  fs.mkdirSync(jniDir, { recursive: true });
+  fs.mkdirSync(javaDir, { recursive: true });
+  fs.mkdirSync(resDir, { recursive: true });
+
+  fs.copyFileSync(soPath, path.join(jniDir, 'libsnaptrans_ffi.so'));
+  if (fs.existsSync(kotlinOut)) {
+    copyDirRecursive(kotlinOut, javaDir);
+  }
+  if (fs.existsSync(javaSrcDir)) {
+    copyDirRecursive(javaSrcDir, javaDir);
+  }
+  if (fs.existsSync(stylesSrcPath)) {
+    fs.copyFileSync(stylesSrcPath, path.join(resDir, 'styles-snaptrans-popup.xml'));
+  }
+
+  const manifestPath = path.join(genAndroidMain, 'AndroidManifest.xml');
+  mergeManifestSnippet(manifestPath, manifestSnippetPath);
+
+  const gradlePath = path.join(genAndroidDir, 'app', 'build.gradle.kts');
+  ensureJnaDependency(gradlePath);
+  configureReleaseSigning(gradlePath);
+
+  console.log('[SnapTrans] Android 资产注入完成');
+}
+
+main();

@@ -1,0 +1,283 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的版本标签（例如 v0.2.0）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-release:
+    name: Verify Version & Prepare Draft Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve tag and verify versions match
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          VERSION="${TAG#v}"
+          if [ -z "$TAG" ] || [ -z "$VERSION" ]; then
+            echo "无法解析版本标签: $TAG" >&2
+            exit 1
+          fi
+
+          CARGO_VER=$(grep -m1 '^version\s*=' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          PKG_VER=$(node -p "require('./apps/tauri-app/package.json').version")
+          TAURI_VER=$(node -p "require('./apps/tauri-app/src-tauri/tauri.conf.json').version")
+
+          echo "Tag version  : $VERSION"
+          echo "Cargo.toml   : $CARGO_VER"
+          echo "package.json : $PKG_VER"
+          echo "tauri.conf   : $TAURI_VER"
+
+          if [ "$VERSION" != "$CARGO_VER" ] || [ "$VERSION" != "$PKG_VER" ] || [ "$VERSION" != "$TAURI_VER" ]; then
+            echo "版本号不一致，已中止发版！" >&2
+            exit 1
+          fi
+
+          echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure draft GitHub Release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+        run: |
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" \
+              --draft \
+              --title "SnapTrans $TAG_NAME" \
+              --notes "SnapTrans $TAG_NAME 全平台更新发布。"
+          fi
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.target }})
+    needs: prepare-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: --target x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: --target x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libxdo-dev \
+            libxcb1-dev \
+            libxrandr-dev \
+            libdbus-1-dev \
+            libpipewire-0.3-dev \
+            libclang-dev
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/tauri-app/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: '.'
+
+      - name: Install frontend dependencies
+        run: pnpm --dir apps/tauri-app install --frozen-lockfile
+
+      - name: Build and upload desktop release artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NO_STRIP: 'true'
+        with:
+          projectPath: apps/tauri-app
+          tagName: ${{ needs.prepare-release.outputs.tag_name }}
+          releaseName: SnapTrans ${{ needs.prepare-release.outputs.tag_name }}
+          releaseBody: SnapTrans ${{ needs.prepare-release.outputs.tag_name }} 全平台更新发布。
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}
+
+  build-android:
+    name: Build Android (arm64-v8a)
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/tauri-app/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK & NDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: '.'
+
+      - name: Install frontend dependencies
+        run: pnpm --dir apps/tauri-app install --frozen-lockfile
+
+      - name: Initialize Tauri Android project
+        run: pnpm --dir apps/tauri-app exec tauri android init --ci
+
+      - name: Cross-compile snaptrans-ffi and generate UniFFI Kotlin bindings
+        run: |
+          TOOLCHAIN_BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          LINKER="$TOOLCHAIN_BIN/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$LINKER"
+          export AR_aarch64_linux_android="$TOOLCHAIN_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LINKER"
+
+          cargo build -p snaptrans-ffi --lib --target aarch64-linux-android --release
+          mkdir -p target/uniffi-bindings/kotlin
+          cargo run -p snaptrans-ffi --features bindgen --bin uniffi-bindgen -- generate \
+            --library target/aarch64-linux-android/release/libsnaptrans_ffi.so \
+            --language kotlin \
+            --out-dir target/uniffi-bindings/kotlin
+
+      - name: Decode keystore and inject Android assets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="$RUNNER_TEMP/snaptrans-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
+          node scripts/inject-android-assets.mjs
+
+      - name: Build signed Android release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          TOOLCHAIN_BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          LINKER="$TOOLCHAIN_BIN/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$LINKER"
+          export AR_aarch64_linux_android="$TOOLCHAIN_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$LINKER"
+          pnpm --dir apps/tauri-app exec tauri android build --apk --target aarch64
+
+      - name: Generate android-latest.json and upload APK to draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
+          VERSION: ${{ needs.prepare-release.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          APK_SRC=$(find apps/tauri-app/src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | grep -v unsigned | head -n 1)
+          if [ -z "$APK_SRC" ]; then
+            echo "未找到已签名的 release APK" >&2
+            exit 1
+          fi
+
+          APK_NAME="SnapTrans-${VERSION}-arm64.apk"
+          mkdir -p dist-release
+          cp "$APK_SRC" "dist-release/$APK_NAME"
+
+          SHA256=$(sha256sum "dist-release/$APK_NAME" | awk '{print $1}')
+          PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          APK_URL="https://github.com/${REPO}/releases/download/${TAG_NAME}/${APK_NAME}"
+
+          VERSION="$VERSION" PUB_DATE="$PUB_DATE" APK_URL="$APK_URL" SHA256="$SHA256" \
+          node -e '
+            const fs = require("node:fs");
+            const manifest = {
+              version: process.env.VERSION,
+              notes: `SnapTrans v${process.env.VERSION} 更新发布。`,
+              pub_date: process.env.PUB_DATE,
+              url: process.env.APK_URL,
+              sha256: process.env.SHA256,
+            };
+            fs.writeFileSync("dist-release/android-latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+
+          gh release upload "$TAG_NAME" "dist-release/$APK_NAME" "dist-release/android-latest.json" --clobber
+
+  publish-release:
+    name: Verify Assets & Publish Release
+    needs: [prepare-release, build-desktop, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify manifests exist and publish draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
+        run: |
+          ASSETS=$(gh release view "$TAG_NAME" --json assets --jq '.assets[].name')
+          echo "Release assets:"
+          echo "$ASSETS"
+
+          echo "$ASSETS" | grep -qx 'latest.json' || { echo "缺少 latest.json" >&2; exit 1; }
+          echo "$ASSETS" | grep -qx 'android-latest.json' || { echo "缺少 android-latest.json" >&2; exit 1; }
+
+          gh release edit "$TAG_NAME" --draft=false
+          echo "Published SnapTrans $TAG_NAME"
