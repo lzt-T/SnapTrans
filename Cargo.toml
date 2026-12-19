@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "crates/snaptrans-core",
+  "crates/snaptrans-ffi",
   "apps/tauri-app/src-tauri",
 ]
 resolver = "2"

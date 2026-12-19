@@ -662,6 +662,22 @@ fn save_voice_history(
         .map_err(|e| e.to_string())
 }
 
+/// 解析应用数据目录；iOS 端优先读取 App Group 共享容器以便与 Share Extension 互通 snaptrans.db
+fn resolve_data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    #[cfg(target_os = "ios")]
+    {
+        if let Ok(group_dir) = std::env::var("SNAPTRANS_APP_GROUP_DIR") {
+            let trimmed = group_dir.trim();
+            if !trimmed.is_empty() {
+                return Ok(std::path::PathBuf::from(trimmed));
+            }
+        }
+    }
+
+    let dir = app.path().app_data_dir()?;
+    Ok(dir)
+}
+
 /// 构建并启动 Tauri 应用，桌面端关窗销毁 WebView 并保留托盘低内存驻留
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -677,10 +693,7 @@ pub fn run() {
 
     let app = builder
         .setup(move |app| {
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            let data_dir = resolve_data_dir(app)?;
             fs::create_dir_all(&data_dir)?;
 
             let db_path = data_dir.join("snaptrans.db");

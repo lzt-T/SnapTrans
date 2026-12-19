@@ -1,0 +1,16 @@
+<!-- 将以下 Activity 片段合并至 gen/android/app/src/main/AndroidManifest.xml 的 <application> 内 -->
+<activity
+    android:name=".ProcessTextActivity"
+    android:label="SnapTrans 翻译"
+    android:theme="@style/Theme.SnapTrans.FloatingPopup"
+    android:exported="true"
+    android:excludeFromRecents="true"
+    android:taskAffinity=""
+    android:noHistory="true"
+    android:windowSoftInputMode="adjustResize">
+    <intent-filter>
+        <action android:name="android.intent.action.PROCESS_TEXT" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+    </intent-filter>
+</activity>

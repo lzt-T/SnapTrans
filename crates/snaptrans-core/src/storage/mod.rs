@@ -23,9 +23,10 @@ pub struct Storage {
 }
 
 impl Storage {
-    /// 打开指定路径的 SQLite 数据库并初始化表结构
+    /// 打开指定路径的 SQLite 数据库，启用 WAL 与等待超时以支持主 App 和划词扩展并发共享
     pub fn open(path: &Path) -> Result<Self, CoreError> {
         let conn = Connection::open(path)?;
+        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;")?;
         let storage = Self {
             conn: Mutex::new(conn),
         };
@@ -317,5 +318,39 @@ mod tests {
         storage.delete_history(id2).unwrap();
         storage.delete_history(id1).unwrap();
         assert!(storage.list_history(None, false, 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn file_storage_wal_concurrent_access() {
+        let unique = format!(
+            "snaptrans-wal-test-{}-{}.db",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        );
+        let db_path = std::env::temp_dir().join(unique);
+
+        let writer = Storage::open(&db_path).unwrap();
+        let reader = Storage::open(&db_path).unwrap();
+
+        let id = writer
+            .insert_history(
+                "concurrent",
+                "并发",
+                "en",
+                "zh-CN",
+                TranslateMode::Word,
+                DEFAULT_GEMINI_MODEL,
+            )
+            .unwrap();
+
+        let list = reader.list_history(None, false, 10).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, id);
+
+        drop(reader);
+        drop(writer);
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(db_path.with_extension("db-shm"));
     }
 }

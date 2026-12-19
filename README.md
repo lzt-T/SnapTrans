@@ -9,8 +9,8 @@
 - [x] **历史记录与生词本**：本地 SQLite 持久化存储，支持防抖搜索、星标收藏、回填重试与清空未收藏记录
 - [x] **个性化设置**：本地保存 Gemini API Key、翻译风格（`gemini-4-hydrogen` / `gemini-3.5-flash-lite` / `gemini-4-neon`）、默认目标语言及浅色 / 深色 / 跟随系统主题
 - [x] **桌面截图翻译（Phase 2）**：系统托盘低内存驻留（关窗销毁 WebView）、可自定义全局热键（默认 `Alt+S` / `Alt+Q`）、多屏高 DPI 比例裁剪、松手即译、模型无关段落级 `TranslatedBlock` 翻译（首版接入 Gemini），以及支持 100% 不透明边缘采色擦除 + 像素外扩吃残字 + 全局同级字号对齐 / 文本对照双视图与置顶的独立紧凑浮窗
-- [x] **实时录音翻译（Phase 3）**：五端通用 Web Audio 16kHz PCM 采集、轻量 Canvas 实时声波、基于 Gemini 4 Live Translate WebSocket 的双语滚动字幕、默认关闭的可选 24kHz 译文语音播报与历史归档（待麦克风实测验收）
-- [ ] **移动端划词翻译（Phase 4）**：Android `ACTION_PROCESS_TEXT` 弹窗与 iOS Share Extension（通过 UniFFI 直调 Rust 核心）
+- [x] **实时录音翻译（Phase 3）**：五端通用 Web Audio 16kHz PCM 采集、轻量 Canvas 实时声波、基于 Gemini 4 Live Translate WebSocket 的双语滚动字幕、默认关闭的可选 24kHz 译文语音播报与历史归档
+- [x] **移动端划词翻译（Phase 4）**：`snaptrans-ffi`（UniFFI）直调纯 Rust 核心、SQLite WAL 并发共享、Android `ACTION_PROCESS_TEXT` 轻量透明浮窗（零 WebView）与 NDK 交叉编译脚本、iOS Share Extension SwiftUI 源码与 App Group 共享方案（待真机/模拟器联调验收）
 
 ## 技术栈
 
@@ -26,17 +26,24 @@
 ```text
 SnapTrans/
 ├── Cargo.toml                        # Rust Workspace 根配置
+├── scripts/
+│   ├── build-android-ffi.ps1         # Android ARM64 .so 与 UniFFI Kotlin 绑定构建注入脚本
+│   └── build-ios-ffi.sh              # macOS iOS .xcframework 与 Swift 绑定构建脚本
 ├── crates/
-│   └── snaptrans-core/               # 五端共享 Rust 核心库
-│       └── src/
-│           ├── error.rs              # 统一错误类型
-│           ├── types.rs              # 领域类型、词/句判定与快捷键默认配置
-│           ├── translator/           # Gemini Interactions API SSE 流式翻译
-│           ├── screenshot/           # 模型无关 ScreenshotTranslator 与 Gemini 段落级策略
-│           ├── voice/                # 实时语音翻译抽象与 Gemini 4 Live Translate WebSocket
-│           └── storage/              # SQLite 设置、历史与生词本存储
+│   ├── snaptrans-core/               # 五端共享 Rust 核心库
+│   │   └── src/
+│   │       ├── error.rs              # 统一错误类型
+│   │       ├── types.rs              # 领域类型、词/句判定与快捷键默认配置
+│   │       ├── translator/           # Gemini Interactions API SSE 流式翻译
+│   │       ├── screenshot/           # 模型无关 ScreenshotTranslator 与 Gemini 段落级策略
+│   │       ├── voice/                # 实时语音翻译抽象与 Gemini 4 Live Translate WebSocket
+│   │       └── storage/              # SQLite WAL 设置、历史与生词本存储
+│   └── snaptrans-ffi/                # UniFFI 绑定层（导出给 Android Kotlin / iOS Swift）
 └── apps/
     └── tauri-app/                    # Tauri 2.0 五端应用
+        ├── mobile/
+        │   ├── android/              # Android ACTION_PROCESS_TEXT 轻量透明浮窗源码
+        │   └── ios/ShareExtension/   # iOS SwiftUI Share Extension 源码与 App Group 配置
         ├── vite.config.ts            # Vite 配置（开发端口 1425，@/ 别名）
         ├── src/
         │   ├── App.tsx               # 顶部导航与视图切换
@@ -95,3 +102,16 @@ cargo test -p snaptrans-core
 # 在 apps/tauri-app 目录检查 TypeScript 类型
 pnpm exec tsc --noEmit
 ```
+
+### 4. 构建移动端划词扩展（Android / iOS）
+
+```powershell
+# Android：初始化 Tauri Android 工程后，编译 ARM64 libsnaptrans_ffi.so 并自动注入 Kotlin 绑定与 ProcessTextActivity
+cd apps/tauri-app
+pnpm tauri android init
+cd ../..
+./scripts/build-android-ffi.ps1
+# 随后将 apps/tauri-app/mobile/android/AndroidManifest.process-text.snippet.xml 合并进 gen/android/app/src/main/AndroidManifest.xml
+```
+
+iOS 需在 macOS / Xcode 环境下执行 `./scripts/build-ios-ffi.sh` 生成 `SnapTransFFI.xcframework` 与 Swift 绑定，并将 `apps/tauri-app/mobile/ios/ShareExtension/` 作为 Share Extension Target 添加至 Xcode 工程（主 App 与扩展均开启 App Group `group.com.snaptrans.app`）。

@@ -1,0 +1,25 @@
+[package]
+name = "snaptrans-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "snaptrans_ffi"
+crate-type = ["cdylib", "staticlib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# 仅在宿主机生成 Kotlin / Swift 绑定时启用，避免交叉编译 .so 编入 CLI
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+snaptrans-core = { path = "../snaptrans-core" }
+uniffi = "0.28"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+thiserror = "2"
