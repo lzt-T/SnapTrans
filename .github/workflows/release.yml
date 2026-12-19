@@ -277,13 +277,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
+          REPO: ${{ github.repository }}
         run: |
-          ASSETS=$(gh release view "$TAG_NAME" --json assets --jq '.assets[].name')
+          ASSETS=$(gh release view "$TAG_NAME" --repo "$REPO" --json assets --jq '.assets[].name')
           echo "Release assets:"
           echo "$ASSETS"
 
           echo "$ASSETS" | grep -qx 'latest.json' || { echo "缺少 latest.json" >&2; exit 1; }
           echo "$ASSETS" | grep -qx 'android-latest.json' || { echo "缺少 android-latest.json" >&2; exit 1; }
 
-          gh release edit "$TAG_NAME" --draft=false
+          gh release edit "$TAG_NAME" --repo "$REPO" --draft=false
           echo "Published SnapTrans $TAG_NAME"
