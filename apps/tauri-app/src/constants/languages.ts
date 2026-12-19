@@ -34,6 +34,7 @@ export const MODE_LABEL_MAP: Record<TranslateMode, string> = {
   word: '词典',
   sentence: '句子',
   screenshot: '截图',
+  voice: '语音',
 };
 
 /** 翻译模式切换选项 */

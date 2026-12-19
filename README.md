@@ -9,7 +9,7 @@
 - [x] **历史记录与生词本**：本地 SQLite 持久化存储，支持防抖搜索、星标收藏、回填重试与清空未收藏记录
 - [x] **个性化设置**：本地保存 Gemini API Key、翻译风格（`gemini-4-hydrogen` / `gemini-3.5-flash-lite` / `gemini-4-neon`）、默认目标语言及浅色 / 深色 / 跟随系统主题
 - [x] **桌面截图翻译（Phase 2）**：系统托盘低内存驻留（关窗销毁 WebView）、可自定义全局热键（默认 `Alt+S` / `Alt+Q`）、多屏高 DPI 比例裁剪、松手即译、模型无关段落级 `TranslatedBlock` 翻译（首版接入 Gemini），以及支持 100% 不透明边缘采色擦除 + 像素外扩吃残字 + 全局同级字号对齐 / 文本对照双视图与置顶的独立紧凑浮窗
-- [ ] **实时录音翻译（Phase 3）**：16kHz PCM 流式采集、实时声波与双语滚动字幕
+- [x] **实时录音翻译（Phase 3）**：五端通用 Web Audio 16kHz PCM 采集、轻量 Canvas 实时声波、基于 Gemini 4 Live Translate WebSocket 的双语滚动字幕、默认关闭的可选 24kHz 译文语音播报与历史归档（待麦克风实测验收）
 - [ ] **移动端划词翻译（Phase 4）**：Android `ACTION_PROCESS_TEXT` 弹窗与 iOS Share Extension（通过 UniFFI 直调 Rust 核心）
 
 ## 技术栈
@@ -33,6 +33,7 @@ SnapTrans/
 │           ├── types.rs              # 领域类型、词/句判定与快捷键默认配置
 │           ├── translator/           # Gemini Interactions API SSE 流式翻译
 │           ├── screenshot/           # 模型无关 ScreenshotTranslator 与 Gemini 段落级策略
+│           ├── voice/                # 实时语音翻译抽象与 Gemini 4 Live Translate WebSocket
 │           └── storage/              # SQLite 设置、历史与生词本存储
 └── apps/
     └── tauri-app/                    # Tauri 2.0 五端应用
@@ -42,6 +43,7 @@ SnapTrans/
         │   ├── main.tsx              # 多窗口入口（?view=main | capture | popup）
         │   ├── pages/
         │   │   ├── translate/        # 词句翻译主界面与 Hook
+        │   │   ├── voice/            # 实时录音翻译、音频引擎与声波 Canvas
         │   │   ├── history/          # 历史记录与生词本界面与 Hook
         │   │   ├── capture/          # 全屏冻结遮罩框选页（松手即译）
         │   │   └── screenshot-popup/ # 独立紧凑结果浮窗与 Canvas 采色重绘

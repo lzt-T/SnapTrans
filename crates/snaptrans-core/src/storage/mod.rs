@@ -298,6 +298,14 @@ mod tests {
         assert_eq!(all[0].mode, TranslateMode::Screenshot);
         assert_eq!(storage.list_history(Some("ephem"), false, 50).unwrap().len(), 1);
 
+        let id_voice = storage
+            .insert_history("Hello", "你好", "auto", "zh-CN", TranslateMode::Voice, "gemini-4-live-translate")
+            .unwrap();
+        let with_voice = storage.list_history(None, false, 50).unwrap();
+        assert_eq!(with_voice[0].id, id_voice);
+        assert_eq!(with_voice[0].mode, TranslateMode::Voice);
+        storage.delete_history(id_voice).unwrap();
+
         assert!(storage.toggle_favorite(id1).unwrap());
         assert_eq!(storage.list_history(None, true, 50).unwrap().len(), 1);
 

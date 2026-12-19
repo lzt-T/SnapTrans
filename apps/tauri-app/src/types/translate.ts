@@ -1,5 +1,5 @@
-/** 翻译模式：自动识别、词典释义、整句翻译或截图翻译 */
-export type TranslateMode = 'auto' | 'word' | 'sentence' | 'screenshot';
+/** 翻译模式：自动识别、词典释义、整句翻译、截图翻译或实时语音翻译 */
+export type TranslateMode = 'auto' | 'word' | 'sentence' | 'screenshot' | 'voice';
 
 /** 主题偏好 */
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -73,4 +73,23 @@ export interface CropRatio {
   ry: number;
   rw: number;
   rh: number;
+}
+
+/** 实时语音翻译事件（来自 Rust 端 Tauri Channel） */
+export type VoiceTranslateEvent =
+  | { type: 'connected' }
+  | { type: 'inputTranscript'; text: string }
+  | { type: 'outputTranscript'; text: string }
+  | { type: 'outputAudio'; pcm_base64: string; sample_rate: number }
+  | { type: 'turnComplete' }
+  | { type: 'interrupted' }
+  | { type: 'error'; message: string }
+  | { type: 'closed'; reason: string };
+
+/** 单轮双语字幕条目 */
+export interface VoiceTranscriptItem {
+  id: number;
+  source: string;
+  translation: string;
+  finalized: boolean;
 }

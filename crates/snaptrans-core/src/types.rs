@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// 翻译模式：自动识别、词典释义、整句翻译或截图翻译
+/// 翻译模式：自动识别、词典释义、整句翻译、截图翻译或实时语音翻译
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TranslateMode {
@@ -8,6 +8,7 @@ pub enum TranslateMode {
     Word,
     Sentence,
     Screenshot,
+    Voice,
 }
 
 impl TranslateMode {
@@ -18,6 +19,7 @@ impl TranslateMode {
             Self::Word => "word",
             Self::Sentence => "sentence",
             Self::Screenshot => "screenshot",
+            Self::Voice => "voice",
         }
     }
 
@@ -27,6 +29,7 @@ impl TranslateMode {
             "word" => Self::Word,
             "sentence" => Self::Sentence,
             "screenshot" => Self::Screenshot,
+            "voice" => Self::Voice,
             _ => Self::Auto,
         }
     }

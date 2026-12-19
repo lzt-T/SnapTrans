@@ -43,6 +43,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             MENU_QUIT => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.is_quitting.store(true, Ordering::SeqCst);
+                    if let Ok(mut guard) = state.active_voice.try_lock() {
+                        if let Some(handle) = guard.take() {
+                            handle.stop_nonblocking();
+                        }
+                    }
                 }
                 let _ = app.global_shortcut().unregister_all();
                 app.exit(0);

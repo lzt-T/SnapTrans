@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { History, Languages, ScanText, Settings } from 'lucide-react';
+import { History, Languages, Mic, ScanText, Settings } from 'lucide-react';
 import { toast, Toaster } from 'sonner';
 import SettingsDialog from '@/components/SettingsDialog';
 import HistoryPage from '@/pages/history';
 import TranslatePage from '@/pages/translate';
+import VoicePage from '@/pages/voice';
 import { triggerScreenshot } from '@/services/translateService';
 import { applyTheme, useSettingsStore } from '@/stores/useSettingsStore';
 import type { HistoryRecord } from '@/types/translate';
 
-type ActiveTab = 'translate' | 'history';
+type ActiveTab = 'translate' | 'voice' | 'history';
 
 /** 应用根组件：极简顶部导航 + 翻译/记录视图切换 + 全局设置弹窗 */
 export default function App() {
@@ -81,6 +82,18 @@ export default function App() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('voice')}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
+              activeTab === 'voice'
+                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
+                : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+            }`}
+          >
+            <Mic className="h-3.5 w-3.5" />
+            语音
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('history')}
             className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
               activeTab === 'history'
@@ -123,6 +136,8 @@ export default function App() {
             onRestoredHandled={handleRestoredHandled}
             onOpenSettings={() => setSettingsOpen(true)}
           />
+        ) : activeTab === 'voice' ? (
+          <VoicePage onOpenSettings={() => setSettingsOpen(true)} />
         ) : (
           <HistoryPage onRestore={handleRestoreRecord} />
         )}

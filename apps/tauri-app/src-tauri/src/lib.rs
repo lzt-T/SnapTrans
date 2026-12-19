@@ -9,21 +9,24 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use snaptrans_core::{
-    join_blocks_text, resolve_translate_mode, AppSettings, GeminiScreenshotTranslator,
-    GeminiTranslator, HistoryRecord, ScreenshotTranslateRequest, ScreenshotTranslateResult,
-    ScreenshotTranslator, Storage, TranslateMode, TranslateRequest, TranslateStreamEvent,
+    join_blocks_text, resolve_translate_mode, AppSettings, GeminiLiveTranslator,
+    GeminiScreenshotTranslator, GeminiTranslator, HistoryRecord, ScreenshotTranslateRequest,
+    ScreenshotTranslateResult, ScreenshotTranslator, Storage, TranslateMode, TranslateRequest,
+    TranslateStreamEvent, VoiceSessionHandle, VoiceTranslateConfig, VoiceTranslateEvent,
+    DEFAULT_LIVE_TRANSLATE_MODEL,
 };
-use tauri::ipc::{Channel, Response};
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use capture::{crop_pending_capture, CropRatio, CroppedCapture, PendingCapture, ScreenCapturer, XcapCapturer};
 
-/// 应用共享运行时状态，集中管理存储、HTTP 连接池、截图缓存与退出标记
+/// 应用共享运行时状态，集中管理存储、HTTP 连接池、截图缓存、活跃语音会话与退出标记
 pub struct AppState {
     pub storage: Storage,
     pub http_client: reqwest::Client,
     pub is_quitting: AtomicBool,
+    pub active_voice: tokio::sync::Mutex<Option<VoiceSessionHandle>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub pending_capture: Mutex<Option<PendingCapture>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -557,6 +560,108 @@ async fn translate_screenshot(
     })
 }
 
+/// 启动单实例实时语音翻译会话（先关闭残留旧会话），通过 Tauri Channel 实时推送字幕与音频
+#[tauri::command]
+async fn start_voice_session(
+    target_lang: String,
+    on_event: Channel<VoiceTranslateEvent>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let settings = state.storage.get_settings().map_err(|e| e.to_string())?;
+    let api_key = settings.gemini_api_key.trim().to_string();
+    if api_key.is_empty() {
+        return Err("请先在设置中填写 Gemini API Key".to_string());
+    }
+
+    // 启动新会话前强制优雅关闭可能残留的旧会话，防止连接泄漏
+    let previous = {
+        let mut guard = state.active_voice.lock().await;
+        guard.take()
+    };
+    if let Some(prev) = previous {
+        prev.stop().await;
+    }
+
+    let config = VoiceTranslateConfig {
+        target_lang,
+        voice_name: None,
+    };
+
+    let handle = GeminiLiveTranslator::start_session(api_key, config, move |event| {
+        let _ = on_event.send(event);
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut guard = state.active_voice.lock().await;
+    *guard = Some(handle);
+    Ok(())
+}
+
+/// 接收前端推送的 16kHz PCM16 二进制音频帧并转发给活跃语音会话
+#[tauri::command]
+async fn push_voice_audio(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let bytes = match request.body() {
+        InvokeBody::Raw(raw) => raw.clone(),
+        InvokeBody::Json(val) => val
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_u64().map(|n| n as u8))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+
+    if bytes.is_empty() {
+        return Ok(());
+    }
+
+    let guard = state.active_voice.lock().await;
+    if let Some(handle) = guard.as_ref() {
+        handle.send_audio(bytes);
+    }
+    Ok(())
+}
+
+/// 优雅停止活跃语音会话并释放上游 WebSocket
+#[tauri::command]
+async fn stop_voice_session(state: State<'_, AppState>) -> Result<(), String> {
+    let handle = {
+        let mut guard = state.active_voice.lock().await;
+        guard.take()
+    };
+    if let Some(h) = handle {
+        h.stop().await;
+    }
+    Ok(())
+}
+
+/// 将有效实时语音字幕归档为 `voice` 模式历史记录并返回记录 ID
+#[tauri::command]
+fn save_voice_history(
+    source_text: String,
+    translated_text: String,
+    target_lang: String,
+    state: State<'_, AppState>,
+) -> Result<i64, String> {
+    let src = source_text.trim();
+    let dst = translated_text.trim();
+    if src.is_empty() && dst.is_empty() {
+        return Err("无有效字幕可归档".to_string());
+    }
+    let model = DEFAULT_LIVE_TRANSLATE_MODEL
+        .strip_prefix("models/")
+        .unwrap_or(DEFAULT_LIVE_TRANSLATE_MODEL);
+    state
+        .storage
+        .insert_history(src, dst, "auto", &target_lang, TranslateMode::Voice, model)
+        .map_err(|e| e.to_string())
+}
+
 /// 构建并启动 Tauri 应用，桌面端关窗销毁 WebView 并保留托盘低内存驻留
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -586,6 +691,7 @@ pub fn run() {
                 storage,
                 http_client,
                 is_quitting: AtomicBool::new(false),
+                active_voice: tokio::sync::Mutex::new(None),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 pending_capture: Mutex::new(None),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -622,7 +728,11 @@ pub fn run() {
             present_popup_window,
             cancel_capture,
             get_popup_image,
-            translate_screenshot
+            translate_screenshot,
+            start_voice_session,
+            push_voice_audio,
+            stop_voice_session,
+            save_voice_history
         ])
         .build(tauri::generate_context!())
         .expect("构建 SnapTrans 失败");

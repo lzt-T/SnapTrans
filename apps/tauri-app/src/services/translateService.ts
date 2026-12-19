@@ -6,6 +6,7 @@ import type {
   ScreenshotTranslateResult,
   TranslateRequest,
   TranslateStreamEvent,
+  VoiceTranslateEvent,
 } from '@/types/translate';
 
 /** 发起流式翻译，通过回调接收状态与增量文本 */
@@ -104,5 +105,41 @@ export function translateScreenshot(
 ): Promise<ScreenshotTranslateResult> {
   return invoke<ScreenshotTranslateResult>('translate_screenshot', {
     targetLang: targetLang || null,
+  });
+}
+
+/** 启动单实例实时语音翻译会话 */
+export async function startVoiceSession(
+  targetLang: string,
+  onEvent: (event: VoiceTranslateEvent) => void,
+): Promise<void> {
+  const channel = new Channel<VoiceTranslateEvent>();
+  channel.onmessage = onEvent;
+  await invoke('start_voice_session', {
+    targetLang,
+    onEvent: channel,
+  });
+}
+
+/** 二进制直传 16kHz PCM16 音频帧到 Rust 端 */
+export function pushVoiceAudio(pcm: Uint8Array): Promise<void> {
+  return invoke('push_voice_audio', pcm);
+}
+
+/** 优雅停止当前实时语音会话 */
+export function stopVoiceSession(): Promise<void> {
+  return invoke('stop_voice_session');
+}
+
+/** 归档有效的实时语音字幕至历史记录 */
+export function saveVoiceHistory(
+  sourceText: string,
+  translatedText: string,
+  targetLang: string,
+): Promise<number> {
+  return invoke<number>('save_voice_history', {
+    sourceText,
+    translatedText,
+    targetLang,
   });
 }
