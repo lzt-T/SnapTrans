@@ -13,14 +13,14 @@ uniffi::setup_scaffolding!();
 /// 导出给 Kotlin / Swift 原生端的统一错误类型
 #[derive(Debug, Error, uniffi::Error)]
 pub enum FfiError {
-    #[error("{message}")]
-    Message { message: String },
+    #[error("{detail}")]
+    Message { detail: String },
 }
 
 impl FfiError {
     fn from_msg(message: impl Into<String>) -> Self {
         Self::Message {
-            message: message.into(),
+            detail: message.into(),
         }
     }
 }
