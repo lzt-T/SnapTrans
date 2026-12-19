@@ -1,0 +1,49 @@
+import { create } from 'zustand';
+import { getSettings, saveSettings } from '@/services/translateService';
+import type { AppSettings, ThemeMode } from '@/types/translate';
+
+/** 将主题模式同步到根节点 class，驱动 Tailwind dark 变体 */
+export function applyTheme(theme: ThemeMode): void {
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const shouldUseDark = theme === 'dark' || (theme === 'system' && prefersDark);
+  document.documentElement.classList.toggle('dark', shouldUseDark);
+}
+
+/** 全局默认设置 */
+const DEFAULT_SETTINGS: AppSettings = {
+  geminiApiKey: '',
+  geminiModel: 'gemini-4-hydrogen',
+  defaultSourceLang: 'auto',
+  defaultTargetLang: 'zh-CN',
+  theme: 'system',
+};
+
+interface SettingsState {
+  settings: AppSettings;
+  loaded: boolean;
+  loadSettings: () => Promise<void>;
+  updateSettings: (next: AppSettings) => Promise<void>;
+}
+
+/** 管理跨页面共享的应用设置与主题状态 */
+export const useSettingsStore = create<SettingsState>((set) => ({
+  settings: DEFAULT_SETTINGS,
+  loaded: false,
+
+  loadSettings: async () => {
+    try {
+      const loaded = await getSettings();
+      applyTheme(loaded.theme);
+      set({ settings: loaded, loaded: true });
+    } catch {
+      applyTheme(DEFAULT_SETTINGS.theme);
+      set({ loaded: true });
+    }
+  },
+
+  updateSettings: async (next: AppSettings) => {
+    await saveSettings(next);
+    applyTheme(next.theme);
+    set({ settings: next, loaded: true });
+  },
+}));
