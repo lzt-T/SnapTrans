@@ -4,7 +4,7 @@
 
     <application>
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.snaptrans.apkinstaller.ApkInstallerFileProvider"
             android:authorities="${applicationId}.apkinstaller.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">

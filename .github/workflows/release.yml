@@ -236,7 +236,10 @@ jobs:
           VERSION: ${{ needs.prepare-release.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
-          APK_SRC=$(find apps/tauri-app/src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | grep -v unsigned | head -n 1)
+          APK_SRC=$(find apps/tauri-app/src-tauri/gen/android/app/build/outputs/apk -type f -name '*arm64*release*.apk' | grep -v unsigned | head -n 1 || true)
+          if [ -z "$APK_SRC" ]; then
+            APK_SRC=$(find apps/tauri-app/src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | grep -v unsigned | head -n 1 || true)
+          fi
           if [ -z "$APK_SRC" ]; then
             echo "未找到已签名的 release APK" >&2
             exit 1
