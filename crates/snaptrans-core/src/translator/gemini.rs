@@ -2,6 +2,7 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 use crate::error::CoreError;
+use crate::i18n::{messages, AppLocale};
 use crate::translator::build_system_instruction;
 use crate::types::TranslateMode;
 
@@ -24,6 +25,7 @@ impl GeminiTranslator {
     }
 
     /// 发起流式翻译，每收到增量文本即调用 `on_delta`，完成后返回完整译文
+    #[allow(clippy::too_many_arguments)]
     pub async fn translate_stream<F>(
         &self,
         api_key: &str,
@@ -32,6 +34,7 @@ impl GeminiTranslator {
         source_lang: &str,
         target_lang: &str,
         mode: TranslateMode,
+        locale: AppLocale,
         mut on_delta: F,
     ) -> Result<String, CoreError>
     where
@@ -44,7 +47,9 @@ impl GeminiTranslator {
 
         let trimmed_text = text.trim();
         if trimmed_text.is_empty() {
-            return Err(CoreError::InvalidInput("请输入需要翻译的内容".to_string()));
+            return Err(CoreError::InvalidInput(
+                messages::empty_translate_input(locale).to_string(),
+            ));
         }
 
         let system_instruction = build_system_instruction(source_lang, target_lang, mode);
@@ -71,7 +76,7 @@ impl GeminiTranslator {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
             let message = extract_error_message(&body)
-                .unwrap_or_else(|| format!("HTTP {status}：请求失败，请检查网络或 API Key"));
+                .unwrap_or_else(|| messages::http_request_failed(locale, status));
             return Err(CoreError::Provider(message));
         }
 
@@ -113,7 +118,9 @@ impl GeminiTranslator {
         }
 
         if full_text.is_empty() {
-            return Err(CoreError::Provider("模型未返回有效译文，请重试".to_string()));
+            return Err(CoreError::Provider(
+                messages::empty_model_translation(locale).to_string(),
+            ));
         }
 
         Ok(full_text)

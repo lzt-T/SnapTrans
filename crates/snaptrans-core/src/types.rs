@@ -78,10 +78,16 @@ pub struct HistoryRecord {
     pub created_at: String,
 }
 
+/// 默认界面语言偏好（跟随系统）
+pub const DEFAULT_LANGUAGE: &str = "system";
 /// 默认全局截图翻译快捷键
 pub const DEFAULT_SHORTCUT_SCREENSHOT: &str = "Alt+S";
 /// 默认全局呼出主窗口快捷键
 pub const DEFAULT_SHORTCUT_TOGGLE_MAIN: &str = "Alt+Q";
+
+fn default_language() -> String {
+    DEFAULT_LANGUAGE.to_string()
+}
 
 fn default_shortcut_screenshot() -> String {
     DEFAULT_SHORTCUT_SCREENSHOT.to_string()
@@ -104,6 +110,9 @@ pub struct AppSettings {
     pub default_source_lang: String,
     pub default_target_lang: String,
     pub theme: String,
+    /// 界面语言偏好（`"system"` / `"zh-CN"` / `"en"`）
+    #[serde(default = "default_language")]
+    pub language: String,
     #[serde(default = "default_shortcut_screenshot")]
     pub shortcut_screenshot: String,
     #[serde(default = "default_shortcut_toggle_main")]
@@ -124,6 +133,7 @@ impl Default for AppSettings {
             default_source_lang: "auto".to_string(),
             default_target_lang: "zh-CN".to_string(),
             theme: "system".to_string(),
+            language: default_language(),
             shortcut_screenshot: default_shortcut_screenshot(),
             shortcut_toggle_main: default_shortcut_toggle_main(),
             auto_check_updates: default_auto_check_updates(),

@@ -11,6 +11,7 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::error::CoreError;
+use crate::i18n::{messages, AppLocale};
 use crate::voice::{
     to_live_language_code, VoiceCommand, VoiceSessionHandle, VoiceTranslateConfig,
     VoiceTranslateEvent, DEFAULT_LIVE_TRANSLATE_MODEL,
@@ -41,20 +42,22 @@ impl GeminiLiveTranslator {
             return Err(CoreError::MissingApiKey);
         }
 
+        let locale = config.locale;
+
         // 幂等安装 rustls ring 加密提供者，避免无默认 provider 时 TLS 握手 panic
         let _ = rustls::crypto::ring::default_provider().install_default();
 
         let mut request = GEMINI_LIVE_WS_URL
             .into_client_request()
-            .map_err(|e| CoreError::Network(format!("构建语音连接请求失败：{e}")))?;
+            .map_err(|e| CoreError::Network(messages::voice_build_request_failed(locale, &e.to_string())))?;
 
         let header_val = HeaderValue::from_str(&trimmed_key)
-            .map_err(|_| CoreError::InvalidInput("API Key 包含非法字符".to_string()))?;
+            .map_err(|_| CoreError::InvalidInput(messages::api_key_invalid_chars(locale).to_string()))?;
         request.headers_mut().insert("x-goog-api-key", header_val);
 
         let (ws_stream, _) = connect_async(request)
             .await
-            .map_err(|e| CoreError::Network(format!("连接实时语音服务失败：{e}")))?;
+            .map_err(|e| CoreError::Network(messages::voice_connect_failed(locale, &e.to_string())))?;
 
         let (mut ws_sink, mut ws_source) = ws_stream.split();
         let setup_payload = build_setup_payload(&config);
@@ -62,7 +65,7 @@ impl GeminiLiveTranslator {
         ws_sink
             .send(Message::Text(setup_payload.to_string().into()))
             .await
-            .map_err(|e| CoreError::Network(format!("发送语音会话配置失败：{e}")))?;
+            .map_err(|e| CoreError::Network(messages::voice_send_config_failed(locale, &e.to_string())))?;
 
         let (cmd_tx, mut cmd_rx) = mpsc::channel::<VoiceCommand>(64);
         let (setup_tx, mut setup_rx) = watch::channel(false);
@@ -91,9 +94,9 @@ impl GeminiLiveTranslator {
                                 });
                                 if let Err(err) = ws_sink.send(Message::Text(msg.to_string().into())).await {
                                     on_event(VoiceTranslateEvent::Error {
-                                        message: format!("发送音频数据失败：{err}"),
+                                        message: messages::voice_send_audio_failed(locale, &err.to_string()),
                                     });
-                                    close_reason = "音频上传中断".to_string();
+                                    close_reason = messages::voice_audio_interrupted(locale).to_string();
                                     break;
                                 }
                             }
@@ -111,7 +114,7 @@ impl GeminiLiveTranslator {
                                 }
                                 tokio::time::sleep(Duration::from_millis(200)).await;
                                 let _ = ws_sink.send(Message::Close(None)).await;
-                                close_reason = "已停止录音".to_string();
+                                close_reason = messages::voice_stopped(locale).to_string();
                                 break;
                             }
                         }
@@ -122,7 +125,7 @@ impl GeminiLiveTranslator {
                     incoming = ws_source.next() => {
                         match incoming {
                             Some(Ok(Message::Text(text))) => {
-                                let (is_ready, events) = parse_server_message(&text);
+                                let (is_ready, events) = parse_server_message_localized(&text, locale);
                                 if is_ready && !setup_done {
                                     setup_done = true;
                                     let _ = setup_tx.send(true);
@@ -134,7 +137,7 @@ impl GeminiLiveTranslator {
                             }
                             Some(Ok(Message::Binary(bytes))) => {
                                 if let Ok(text) = String::from_utf8(bytes.to_vec()) {
-                                    let (is_ready, events) = parse_server_message(&text);
+                                    let (is_ready, events) = parse_server_message_localized(&text, locale);
                                     if is_ready && !setup_done {
                                         setup_done = true;
                                         let _ = setup_tx.send(true);
@@ -149,12 +152,12 @@ impl GeminiLiveTranslator {
                                 close_reason = frame
                                     .map(|f| {
                                         if f.reason.is_empty() {
-                                            format!("连接已关闭（{}）", f.code)
+                                            messages::voice_closed_with_code(locale, f.code)
                                         } else {
-                                            format!("连接已关闭（{}）：{}", f.code, f.reason)
+                                            messages::voice_closed_with_reason(locale, f.code, &f.reason)
                                         }
                                     })
-                                    .unwrap_or_else(|| "服务端已关闭连接".to_string());
+                                    .unwrap_or_else(|| messages::voice_closed_by_server(locale).to_string());
                                 break;
                             }
                             Some(Ok(Message::Ping(payload))) => {
@@ -163,13 +166,13 @@ impl GeminiLiveTranslator {
                             Some(Ok(_)) => {}
                             Some(Err(err)) => {
                                 on_event(VoiceTranslateEvent::Error {
-                                    message: format!("实时语音连接异常：{err}"),
+                                    message: messages::voice_connection_error(locale, &err.to_string()),
                                 });
-                                close_reason = "连接异常断开".to_string();
+                                close_reason = messages::voice_disconnected_unexpectedly(locale).to_string();
                                 break;
                             }
                             None => {
-                                close_reason = "服务端已断开连接".to_string();
+                                close_reason = messages::voice_server_disconnected(locale).to_string();
                                 break;
                             }
                         }
@@ -229,6 +232,14 @@ fn parse_sample_rate(mime_type: Option<&str>) -> u32 {
 /// 解析单条服务端 WebSocket JSON 消息，返回 `(是否收到 setupComplete, 统一事件列表)`
 /// 同一事件可能同时携带转写文本、译文文本与音频分块，因此逐字段完整提取
 pub fn parse_server_message(raw: &str) -> (bool, Vec<VoiceTranslateEvent>) {
+    parse_server_message_localized(raw, AppLocale::ZhCn)
+}
+
+/// 解析单条服务端 WebSocket JSON 消息并按指定界面语言生成到期提示
+pub fn parse_server_message_localized(
+    raw: &str,
+    locale: AppLocale,
+) -> (bool, Vec<VoiceTranslateEvent>) {
     let Ok(value) = serde_json::from_str::<Value>(raw) else {
         return (false, Vec::new());
     };
@@ -237,12 +248,9 @@ pub fn parse_server_message(raw: &str) -> (bool, Vec<VoiceTranslateEvent>) {
     let is_setup_complete = value.get("setupComplete").is_some();
 
     if let Some(go_away) = value.get("goAway") {
-        let left = go_away
-            .get("timeLeft")
-            .and_then(Value::as_str)
-            .unwrap_or("即将断开");
+        let left = go_away.get("timeLeft").and_then(Value::as_str);
         events.push(VoiceTranslateEvent::Error {
-            message: format!("会话即将到期（{left}），请重新开始录音"),
+            message: messages::voice_session_expiring(locale, left),
         });
     }
 
@@ -359,6 +367,7 @@ mod tests {
         let payload = build_setup_payload(&VoiceTranslateConfig {
             target_lang: "zh-CN".to_string(),
             voice_name: None,
+            locale: AppLocale::ZhCn,
         });
         assert_eq!(
             payload["setup"]["generationConfig"]["translationConfig"]["targetLanguageCode"],

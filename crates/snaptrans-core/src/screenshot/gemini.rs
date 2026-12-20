@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::CoreError;
+use crate::i18n::{messages, AppLocale};
 use crate::screenshot::{
     sanitize_blocks, NormalizedRect, ScreenshotTranslateRequest, ScreenshotTranslator,
     TranslatedBlock,
@@ -68,7 +69,9 @@ impl ScreenshotTranslator for GeminiScreenshotTranslator {
                 return Err(CoreError::MissingApiKey);
             }
             if request.image_jpeg_base64.trim().is_empty() {
-                return Err(CoreError::InvalidInput("截图数据为空".to_string()));
+                return Err(CoreError::InvalidInput(
+                    messages::screenshot_data_empty(request.locale).to_string(),
+                ));
             }
 
             let system_instruction =
@@ -135,12 +138,12 @@ impl ScreenshotTranslator for GeminiScreenshotTranslator {
                 let status = response.status();
                 let body = response.text().await.unwrap_or_default();
                 let message = extract_error_message(&body)
-                    .unwrap_or_else(|| format!("HTTP {status}：截图翻译请求失败"));
+                    .unwrap_or_else(|| messages::screenshot_http_failed(request.locale, status));
                 return Err(CoreError::Provider(message));
             }
 
             let body = response.text().await?;
-            parse_interactions_blocks(&body)
+            parse_interactions_blocks_localized(&body, request.locale)
         })
     }
 }
@@ -168,15 +171,23 @@ fn build_screenshot_instruction(source_lang: &str, target_lang: &str) -> String 
 
 /// 从 Gemini Interactions API 响应体中解析段落级 `TranslatedBlock` 列表
 pub fn parse_interactions_blocks(response_body: &str) -> Result<Vec<TranslatedBlock>, CoreError> {
+    parse_interactions_blocks_localized(response_body, AppLocale::ZhCn)
+}
+
+/// 从 Gemini Interactions API 响应体中解析段落级 `TranslatedBlock` 列表（按指定界面语言输出错误）
+pub fn parse_interactions_blocks_localized(
+    response_body: &str,
+    locale: AppLocale,
+) -> Result<Vec<TranslatedBlock>, CoreError> {
     let root: Value = serde_json::from_str(response_body)
-        .map_err(|e| CoreError::Provider(format!("响应 JSON 解析失败：{e}")))?;
+        .map_err(|e| CoreError::Provider(messages::response_json_parse_failed(locale, &e.to_string())))?;
 
     let text = extract_model_output_text(&root)
-        .ok_or_else(|| CoreError::Provider("模型未返回有效识别结果".to_string()))?;
+        .ok_or_else(|| CoreError::Provider(messages::model_no_ocr_result(locale).to_string()))?;
 
     let cleaned = strip_markdown_fence(text.trim());
     let envelope: RawBlocksEnvelope = serde_json::from_str(cleaned)
-        .map_err(|e| CoreError::Provider(format!("翻译块结构解析失败：{e}")))?;
+        .map_err(|e| CoreError::Provider(messages::blocks_parse_failed(locale, &e.to_string())))?;
 
     let blocks = envelope
         .blocks

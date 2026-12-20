@@ -3,6 +3,8 @@ pub mod gemini_live;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
+use crate::i18n::AppLocale;
+
 pub use gemini_live::GeminiLiveTranslator;
 
 /// Gemini 实时语音翻译默认模型
@@ -15,6 +17,9 @@ pub struct VoiceTranslateConfig {
     pub target_lang: String,
     #[serde(default)]
     pub voice_name: Option<String>,
+    /// 当前界面语言（仅用于错误与断开原因文案本地化）
+    #[serde(default)]
+    pub locale: AppLocale,
 }
 
 /// 推送给前端的统一实时语音翻译事件（模型无关）

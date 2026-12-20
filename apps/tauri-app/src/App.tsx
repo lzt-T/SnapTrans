@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { History, Languages, Mic, Moon, Settings, Sun } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { toast, Toaster } from 'sonner';
 import BrandMark from '@/components/BrandMark';
 import SettingsDialog from '@/components/SettingsDialog';
@@ -15,10 +16,14 @@ import type { HistoryRecord, ThemeMode } from '@/types/translate';
 type ActiveTab = 'translate' | 'voice' | 'history';
 
 /** 顶部分段导航选项配置 */
-const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof Languages }> = [
-  { id: 'translate', label: '翻译', icon: Languages },
-  { id: 'voice', label: '语音', icon: Mic },
-  { id: 'history', label: '记录', icon: History },
+const NAV_ITEMS: Array<{
+  id: ActiveTab;
+  labelKey: 'nav.translate' | 'nav.voice' | 'nav.history';
+  icon: typeof Languages;
+}> = [
+  { id: 'translate', labelKey: 'nav.translate', icon: Languages },
+  { id: 'voice', labelKey: 'nav.voice', icon: Mic },
+  { id: 'history', labelKey: 'nav.history', icon: History },
 ];
 
 /** 判断当前生效的主题是否为深色模式 */
@@ -30,6 +35,7 @@ function resolveIsDark(theme: ThemeMode): boolean {
 
 /** 应用根组件：52px 极简墨白顶栏 + 三视图分段切换 + 全局弹窗 */
 export default function App() {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<ActiveTab>('translate');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [restoredRecord, setRestoredRecord] = useState<HistoryRecord | null>(null);
@@ -57,11 +63,13 @@ export default function App() {
               Math.round((updateSnapshot.downloadedBytes / updateSnapshot.totalBytes) * 100),
             )
           : null;
-      return pct !== null ? `${pct}%` : '下载中';
+      return pct !== null ? `${pct}%` : t('nav.updateBadgeDownloading');
     }
-    if (updateSnapshot.status === 'installing') return '安装中';
-    if (updateSnapshot.status === 'needsPermission') return '待授权';
-    return updateSnapshot.availableVersion ? `v${updateSnapshot.availableVersion}` : '新版本';
+    if (updateSnapshot.status === 'installing') return t('nav.updateBadgeInstalling');
+    if (updateSnapshot.status === 'needsPermission') return t('nav.updateBadgeNeedsPermission');
+    return updateSnapshot.availableVersion
+      ? `v${updateSnapshot.availableVersion}`
+      : t('nav.updateBadgeNewVersion');
   })();
 
   const handleRestoreRecord = (record: HistoryRecord) => {
@@ -77,7 +85,7 @@ export default function App() {
     try {
       await triggerScreenshot();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '启动截图失败');
+      toast.error(err instanceof Error ? err.message : t('nav.screenshotStartFailed'));
     }
   };
 
@@ -128,10 +136,10 @@ export default function App() {
         </div>
 
         <nav
-          aria-label="主导航"
+          aria-label={t('nav.mainAriaLabel')}
           className="flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--color-surface-muted)] p-1"
         >
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
             const active = activeTab === id;
             return (
               <button
@@ -145,7 +153,7 @@ export default function App() {
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                {label}
+                {t(labelKey)}
               </button>
             );
           })}
@@ -156,8 +164,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setUpdateDialogOpen(true)}
-              aria-label="查看新版本更新"
-              title="发现新版本，点击查看"
+              aria-label={t('nav.updateBadgeAria')}
+              title={t('nav.updateBadgeTitle')}
               className="mr-0.5 flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2.5 text-xs font-medium text-[var(--color-ink)] transition-colors duration-150 hover:bg-[var(--color-surface-subtle)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)]"
             >
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-success)]" />
@@ -168,8 +176,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => void handleToggleTheme()}
-            aria-label={isDark ? '切换为浅色主题' : '切换为深色主题'}
-            title={isDark ? '切换浅色' : '切换深色'}
+            aria-label={isDark ? t('nav.switchToLightAria') : t('nav.switchToDarkAria')}
+            title={isDark ? t('nav.switchToLightTitle') : t('nav.switchToDarkTitle')}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-secondary)] transition-colors duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)]"
           >
             {isDark ? <Sun className="h-[17px] w-[17px]" /> : <Moon className="h-[17px] w-[17px]" />}
@@ -178,8 +186,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            aria-label="打开设置"
-            title="设置"
+            aria-label={t('nav.openSettingsAria')}
+            title={t('nav.openSettingsTitle')}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-secondary)] transition-colors duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)]"
           >
             <Settings className="h-[17px] w-[17px]" />

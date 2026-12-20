@@ -1,4 +1,5 @@
 import { ArrowUpCircle, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,6 +25,7 @@ function computeProgressPercent(downloaded: number, total: number | null): numbe
 
 /** 软件更新详情弹窗：基于 shadcn/ui Dialog / Button 展示新版本信息与下载进度 */
 export default function UpdateDialog() {
+  const { t } = useTranslation();
   const snapshot = useUpdateStore((s) => s.snapshot);
   const open = useUpdateStore((s) => s.dialogOpen);
   const setDialogOpen = useUpdateStore((s) => s.setDialogOpen);
@@ -47,16 +49,16 @@ export default function UpdateDialog() {
     try {
       await startDownloadAndInstall();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '更新失败，请稍后重试');
+      toast.error(err instanceof Error ? err.message : t('update.updateFailed'));
     }
   };
 
   const handleIgnore = async () => {
     try {
       await ignoreAvailableVersion();
-      toast.success('已忽略此版本');
+      toast.success(t('update.ignoredToast'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '操作失败');
+      toast.error(err instanceof Error ? err.message : t('common.operationFailed'));
     }
   };
 
@@ -64,10 +66,10 @@ export default function UpdateDialog() {
     try {
       const next = await checkUpdateManual();
       if (next.status === 'upToDate') {
-        toast.success('当前已是最新版本');
+        toast.success(t('settings.upToDateToast'));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '检查更新失败');
+      toast.error(err instanceof Error ? err.message : t('update.checkUpdateFailed'));
     }
   };
 
@@ -86,10 +88,10 @@ export default function UpdateDialog() {
         <DialogHeader>
           <div className="flex items-center gap-2">
             <ArrowUpCircle className="h-[18px] w-[18px] text-[var(--color-ink)]" />
-            <DialogTitle>软件更新</DialogTitle>
+            <DialogTitle>{t('update.title')}</DialogTitle>
           </div>
           <DialogDescription className="sr-only">
-            查看最新版本说明、下载进度并执行安装更新
+            {t('update.srDescription')}
           </DialogDescription>
         </DialogHeader>
 
@@ -97,14 +99,14 @@ export default function UpdateDialog() {
           {snapshot.status === 'checking' && (
             <div className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-4 text-sm text-[var(--color-ink-secondary)]">
               <Loader2 className="h-4 w-4 animate-spin text-[var(--color-ink)]" />
-              正在检查最新版本…
+              {t('update.checking')}
             </div>
           )}
 
           {snapshot.status === 'upToDate' && (
             <div className="flex items-center gap-3 rounded-xl bg-[var(--color-success-bg)] px-4 py-4 text-sm text-[var(--color-success)]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              当前已是最新版本（v{snapshot.currentVersion}）
+              {t('update.upToDate', { version: snapshot.currentVersion })}
             </div>
           )}
 
@@ -114,15 +116,15 @@ export default function UpdateDialog() {
               <>
                 <div className="flex items-baseline justify-between">
                   <span className="text-base font-semibold tracking-tight text-[var(--color-ink)]">
-                    发现新版本 v{snapshot.availableVersion}
+                    {t('update.foundNewVersion', { version: snapshot.availableVersion })}
                   </span>
                   <span className="text-xs text-[var(--color-ink-muted)] tabular-nums">
-                    当前 v{snapshot.currentVersion}
+                    {t('update.currentVersionShort', { version: snapshot.currentVersion })}
                   </span>
                 </div>
 
                 <div className="max-h-48 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5 text-sm leading-relaxed whitespace-pre-wrap text-[var(--color-ink-secondary)]">
-                  {snapshot.notes.trim() || '包含体验优化与问题修复，推荐升级至最新版本。'}
+                  {snapshot.notes.trim() || t('update.defaultNotes')}
                 </div>
               </>
             )}
@@ -130,7 +132,7 @@ export default function UpdateDialog() {
           {snapshot.status === 'downloading' && (
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between text-xs text-[var(--color-ink-secondary)] tabular-nums">
-                <span>正在下载更新…</span>
+                <span>{t('update.downloading')}</span>
                 <span>
                   {progressPercent !== null ? `${progressPercent}% · ` : ''}
                   {formatMegabytes(snapshot.downloadedBytes)}
@@ -153,20 +155,20 @@ export default function UpdateDialog() {
           {snapshot.status === 'installing' && (
             <div className="flex items-center gap-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-3 text-sm text-[var(--color-ink)]">
               <Loader2 className="h-4 w-4 animate-spin" />
-              正在准备安装更新，请稍候…
+              {t('update.installing')}
             </div>
           )}
 
           {snapshot.status === 'needsPermission' && (
             <div className="flex items-start gap-2.5 rounded-xl bg-[var(--color-star-bg)] px-4 py-3 text-sm text-[var(--color-star)]">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>请在系统设置中允许 SnapTrans 安装应用，返回后点击「继续安装」。</span>
+              <span>{t('update.needsPermission')}</span>
             </div>
           )}
 
           {snapshot.status === 'error' && (
             <div className="rounded-xl bg-[var(--color-danger-bg)] px-4 py-3 text-sm text-[var(--color-danger)]">
-              {snapshot.errorMessage || '检查或下载更新失败，请检查网络后重试'}
+              {snapshot.errorMessage || t('update.defaultError')}
             </div>
           )}
         </div>
@@ -180,7 +182,7 @@ export default function UpdateDialog() {
               onClick={() => void handleIgnore()}
               className="text-[var(--color-ink-muted)]"
             >
-              忽略此版本
+              {t('update.ignoreVersion')}
             </Button>
           ) : (
             <span />
@@ -189,19 +191,19 @@ export default function UpdateDialog() {
           <div className="flex items-center gap-2">
             {!isBusy && (
               <Button type="button" variant="ghost" onClick={handleClose}>
-                {snapshot.status === 'available' ? '暂不更新' : '关闭'}
+                {snapshot.status === 'available' ? t('update.notNow') : t('common.close')}
               </Button>
             )}
 
             {snapshot.status === 'available' && (
               <Button type="button" onClick={() => void handleInstall()}>
-                立即更新
+                {t('update.installNow')}
               </Button>
             )}
 
             {snapshot.status === 'needsPermission' && (
               <Button type="button" onClick={() => void handleInstall()}>
-                继续安装
+                {t('update.continueInstall')}
               </Button>
             )}
 
@@ -213,7 +215,7 @@ export default function UpdateDialog() {
                   void (snapshot.availableVersion ? handleInstall() : handleRetryCheck())
                 }
               >
-                重试
+                {t('common.retry')}
               </Button>
             )}
           </div>

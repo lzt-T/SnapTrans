@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Check, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,13 +21,14 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
-  GEMINI_MODELS,
-  TARGET_LANGUAGES,
-  THEME_OPTIONS,
+  getGeminiModels,
+  getLanguagePreferenceOptions,
+  getTargetLanguages,
+  getThemeOptions,
 } from '@/constants/languages';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
-import type { AppSettings } from '@/types/translate';
+import type { AppLanguage, AppSettings } from '@/types/translate';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -55,6 +57,7 @@ function formatShortcutEvent(event: ReactKeyboardEvent<HTMLInputElement>): strin
 
 /** 设置弹窗：基于 shadcn/ui Dialog / Select / Switch / Button 的极简墨白设置面板 */
 export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
+  const { t } = useTranslation();
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const updateSnapshot = useUpdateStore((s) => s.snapshot);
@@ -64,6 +67,11 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [showKey, setShowKey] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  const geminiModels = getGeminiModels();
+  const targetLanguages = getTargetLanguages();
+  const languageOptions = getLanguagePreferenceOptions();
+  const themeOptions = getThemeOptions();
 
   const hasAvailableUpdate =
     updateSnapshot.status === 'available' ||
@@ -81,12 +89,12 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     try {
       const next = await checkUpdateManual();
       if (next.status === 'upToDate') {
-        toast.success('当前已是最新版本');
+        toast.success(t('settings.upToDateToast'));
       } else if (next.status === 'available') {
         onClose();
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '检查更新失败，请稍后重试');
+      toast.error(err instanceof Error ? err.message : t('settings.checkUpdateFailed'));
     }
   };
 
@@ -100,13 +108,13 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
         shortcutToggleMain: draft.shortcutToggleMain.trim(),
       });
       if (warnings.length > 0) {
-        toast.warning(`设置已保存，但快捷键存在冲突：${warnings.join('；')}`);
+        toast.warning(t('settings.savedWithWarnings', { warnings: warnings.join('；') }));
       } else {
-        toast.success('设置已保存');
+        toast.success(t('settings.saved'));
       }
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '保存失败');
+      toast.error(err instanceof Error ? err.message : t('settings.saveFailed'));
     } finally {
       setIsSaving(false);
     }
@@ -143,9 +151,9 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>设置</DialogTitle>
+          <DialogTitle>{t('settings.title')}</DialogTitle>
           <DialogDescription className="sr-only">
-            配置访问密钥、全局快捷键、翻译风格、默认目标语言与外观主题
+            {t('settings.srDescription')}
           </DialogDescription>
         </DialogHeader>
 
@@ -156,7 +164,7 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               htmlFor="gemini-api-key"
               className="text-xs font-medium text-[var(--color-ink-secondary)]"
             >
-              Gemini 访问密钥
+              {t('settings.apiKeyLabel')}
             </label>
             <div className="relative">
               <input
@@ -166,13 +174,13 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 onChange={(e) =>
                   setDraft((prev) => ({ ...prev, geminiApiKey: e.target.value }))
                 }
-                placeholder="粘贴你的密钥（仅保存在本机）"
+                placeholder={t('settings.apiKeyPlaceholder')}
                 className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] py-2 pl-3 pr-10 text-sm text-[var(--color-ink)] outline-none transition-colors placeholder:text-[var(--color-ink-muted)] focus:border-[var(--color-border-strong)] focus:bg-[var(--color-surface)]"
               />
               <button
                 type="button"
                 onClick={() => setShowKey((prev) => !prev)}
-                aria-label={showKey ? '隐藏密钥' : '显示密钥'}
+                aria-label={showKey ? t('settings.hideKeyAria') : t('settings.showKeyAria')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]"
               >
                 {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -183,7 +191,7 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
           {/* 全局快捷键 */}
           <div className="flex flex-col gap-2">
             <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
-              快捷键（点击输入框后按下组合键录制）
+              {t('settings.shortcutsLabel')}
             </span>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="flex flex-col gap-1">
@@ -191,7 +199,7 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                   htmlFor="shortcut-screenshot"
                   className="text-[11px] text-[var(--color-ink-muted)]"
                 >
-                  截图翻译
+                  {t('settings.shortcutScreenshotLabel')}
                 </label>
                 <input
                   id="shortcut-screenshot"
@@ -199,7 +207,7 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                   readOnly
                   value={draft.shortcutScreenshot}
                   onKeyDown={handleShortcutKeyDown('shortcutScreenshot')}
-                  placeholder="未设置"
+                  placeholder={t('settings.shortcutUnsetPlaceholder')}
                   className="w-full cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-center text-xs font-medium text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-ink)] focus:bg-[var(--color-surface)]"
                 />
               </div>
@@ -209,7 +217,7 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                   htmlFor="shortcut-toggle-main"
                   className="text-[11px] text-[var(--color-ink-muted)]"
                 >
-                  呼出主窗口
+                  {t('settings.shortcutToggleMainLabel')}
                 </label>
                 <input
                   id="shortcut-toggle-main"
@@ -217,7 +225,7 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                   readOnly
                   value={draft.shortcutToggleMain}
                   onKeyDown={handleShortcutKeyDown('shortcutToggleMain')}
-                  placeholder="未设置"
+                  placeholder={t('settings.shortcutUnsetPlaceholder')}
                   className="w-full cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-center text-xs font-medium text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-ink)] focus:bg-[var(--color-surface)]"
                 />
               </div>
@@ -227,10 +235,10 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
           {/* 翻译偏好 */}
           <div className="flex flex-col gap-2">
             <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
-              翻译风格
+              {t('settings.modelStyleLabel')}
             </span>
             <div className="grid grid-cols-1 gap-2">
-              {GEMINI_MODELS.map((model) => {
+              {geminiModels.map((model) => {
                 const selected = draft.geminiModel === model.id;
                 return (
                   <button
@@ -271,7 +279,7 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
           {/* 默认目标语言 */}
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
-              默认目标语言
+              {t('settings.defaultTargetLangLabel')}
             </span>
             <Select
               value={draft.defaultTargetLang}
@@ -280,13 +288,13 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               }
             >
               <SelectTrigger
-                aria-label="默认目标语言"
+                aria-label={t('settings.defaultTargetLangLabel')}
                 className="h-9 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 text-sm hover:border-[var(--color-border-strong)] focus-visible:bg-[var(--color-surface)]"
               >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TARGET_LANGUAGES.map((lang) => (
+                {targetLanguages.map((lang) => (
                   <SelectItem key={lang.code} value={lang.code}>
                     {lang.label}
                   </SelectItem>
@@ -295,11 +303,40 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             </Select>
           </div>
 
+          {/* 界面语言 */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
+              {t('settings.languageLabel')}
+            </span>
+            <Select
+              value={draft.language}
+              onValueChange={(value) =>
+                setDraft((prev) => ({ ...prev, language: value as AppLanguage }))
+              }
+            >
+              <SelectTrigger
+                aria-label={t('settings.languageLabel')}
+                className="h-9 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 text-sm hover:border-[var(--color-border-strong)] focus-visible:bg-[var(--color-surface)]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {languageOptions.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           {/* 外观主题 */}
           <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-[var(--color-ink-secondary)]">外观</span>
+            <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
+              {t('settings.themeLabel')}
+            </span>
             <div className="grid grid-cols-3 gap-1 rounded-full bg-[var(--color-surface-muted)] p-1">
-              {THEME_OPTIONS.map((item) => {
+              {themeOptions.map((item) => {
                 const active = draft.theme === item.value;
                 return (
                   <button
@@ -325,13 +362,15 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
           <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex flex-col">
-                <span className="text-xs font-medium text-[var(--color-ink)]">软件更新</span>
+                <span className="text-xs font-medium text-[var(--color-ink)]">
+                  {t('settings.updatesTitle')}
+                </span>
                 <span className="mt-0.5 text-[11px] text-[var(--color-ink-muted)]">
                   {updateSnapshot.currentVersion
-                    ? `当前版本 v${updateSnapshot.currentVersion}`
-                    : '自动检查并提示可用更新'}
+                    ? t('settings.currentVersion', { version: updateSnapshot.currentVersion })
+                    : t('settings.autoCheckHint')}
                   {updateSnapshot.availableVersion && hasAvailableUpdate
-                    ? ` · 新版本 v${updateSnapshot.availableVersion}`
+                    ? t('settings.newVersionSuffix', { version: updateSnapshot.availableVersion })
                     : ''}
                 </span>
               </div>
@@ -343,13 +382,13 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 onClick={() => void handleCheckUpdate()}
               >
                 {isCheckingUpdate && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {hasAvailableUpdate ? '查看新版本' : '检查更新'}
+                {hasAvailableUpdate ? t('settings.viewNewVersion') : t('settings.checkUpdates')}
               </Button>
             </div>
 
             <div className="flex items-center justify-between pt-1 text-xs text-[var(--color-ink-secondary)]">
               <label htmlFor="auto-check-updates" className="cursor-pointer">
-                自动检查更新
+                {t('settings.autoCheckUpdatesLabel')}
               </label>
               <Switch
                 id="auto-check-updates"
@@ -367,11 +406,11 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
 
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={onClose}>
-            取消
+            {t('common.cancel')}
           </Button>
           <Button type="button" onClick={() => void handleSave()} disabled={isSaving}>
             {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
-            保存
+            {t('common.save')}
           </Button>
         </DialogFooter>
       </DialogContent>

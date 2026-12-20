@@ -6,6 +6,7 @@ use std::pin::Pin;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
+use crate::i18n::AppLocale;
 
 pub use gemini::GeminiScreenshotTranslator;
 
@@ -69,6 +70,9 @@ pub struct ScreenshotTranslateRequest {
     pub image_jpeg_base64: String,
     pub source_lang: String,
     pub target_lang: String,
+    /// 当前界面语言（仅用于错误文案本地化，不影响翻译提示词）
+    #[serde(default)]
+    pub locale: AppLocale,
 }
 
 /// 返回给前端的完整截图翻译结果

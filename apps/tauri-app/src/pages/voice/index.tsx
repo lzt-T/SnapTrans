@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Copy,
   KeyRound,
@@ -18,7 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { TARGET_LANGUAGES } from '@/constants/languages';
+import { getTargetLanguages } from '@/constants/languages';
 import WaveformCanvas from '@/pages/voice/WaveformCanvas';
 import { useVoiceTranslate } from '@/pages/voice/useVoiceTranslate';
 
@@ -35,6 +36,8 @@ function formatElapsed(seconds: number): string {
 
 /** 实时录音翻译页面：极简墨白一体台承载双语字幕流 + 底部悬浮单色声波控制岛 */
 export default function VoicePage({ onOpenSettings }: VoicePageProps) {
+  const { t } = useTranslation();
+  const targetLanguages = getTargetLanguages();
   const {
     status,
     targetLang,
@@ -72,16 +75,18 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
         <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border)] px-3.5 sm:px-4">
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5">
-              <span className="pl-1 text-xs text-[var(--color-ink-muted)]">译为</span>
+              <span className="pl-1 text-xs text-[var(--color-ink-muted)]">
+                {t('voice.translateTo')}
+              </span>
               <Select value={targetLang} onValueChange={setTargetLang} disabled={isActive}>
                 <SelectTrigger
-                  aria-label="目标语言"
+                  aria-label={t('voice.targetLangAria')}
                   className="h-7 rounded-md px-1.5 text-[13px] font-medium hover:bg-[var(--color-surface-muted)]"
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {TARGET_LANGUAGES.map((lang) => (
+                  {targetLanguages.map((lang) => (
                     <SelectItem key={lang.code} value={lang.code}>
                       {lang.label}
                     </SelectItem>
@@ -105,7 +110,7 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
               ) : (
                 <VolumeX className="h-3.5 w-3.5" />
               )}
-              <span className="whitespace-nowrap">播报译文</span>
+              <span className="whitespace-nowrap">{t('voice.speakTranslation')}</span>
             </button>
           </div>
 
@@ -114,8 +119,8 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
               <button
                 type="button"
                 onClick={() => void handleToggleFavorite()}
-                title={isFavorite ? '取消收藏' : '加入收藏'}
-                aria-label={isFavorite ? '取消收藏' : '加入收藏'}
+                title={isFavorite ? t('common.unfavorite') : t('common.favorite')}
+                aria-label={isFavorite ? t('common.unfavorite') : t('common.favorite')}
                 className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ${
                   isFavorite
                     ? 'bg-[var(--color-star-bg)] text-[var(--color-star)]'
@@ -130,8 +135,8 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
                 <button
                   type="button"
                   onClick={() => void handleCopyAll()}
-                  title="复制译文"
-                  aria-label="复制译文"
+                  title={t('common.copyTranslation')}
+                  aria-label={t('common.copyTranslation')}
                   className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-colors duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -140,8 +145,8 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
                   <button
                     type="button"
                     onClick={handleClear}
-                    title="清空字幕"
-                    aria-label="清空字幕"
+                    title={t('voice.clearTranscript')}
+                    aria-label={t('voice.clearTranscript')}
                     className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-colors duration-150 hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -159,27 +164,27 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
               {status === 'connecting' ? (
                 <div className="flex items-center gap-2 text-sm text-[var(--color-ink-secondary)]">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  正在连接实时语音…
+                  {t('voice.connecting')}
                 </div>
               ) : status === 'recording' ? (
-                <p className="text-sm text-[var(--color-ink-secondary)]">正在聆听，请直接说话…</p>
+                <p className="text-sm text-[var(--color-ink-secondary)]">{t('voice.listening')}</p>
               ) : !hasApiKey ? (
                 <>
                   <p className="text-sm text-[var(--color-ink-secondary)]">
-                    添加访问密钥即可开始实时录音翻译
+                    {t('voice.missingKeyHint')}
                   </p>
                   <Button type="button" size="sm" onClick={onOpenSettings} className="mt-1">
                     <KeyRound className="h-3.5 w-3.5" />
-                    前往设置
+                    {t('common.openSettings')}
                   </Button>
                 </>
               ) : (
                 <>
                   <p className="text-sm font-medium text-[var(--color-ink)]">
-                    点击下方按钮开始实时同传字幕
+                    {t('voice.idleTitle')}
                   </p>
                   <p className="text-xs text-[var(--color-ink-muted)]">
-                    默认仅显示双语字幕；如需听到译文语音，请开启「播报译文」
+                    {t('voice.idleSubtitle')}
                   </p>
                 </>
               )}
@@ -204,7 +209,7 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
                         )}
                         {!item.finalized && (
                           <span className="text-[11px] font-medium text-[var(--color-danger)]">
-                            实时同传中
+                            {t('voice.liveBadge')}
                           </span>
                         )}
                       </div>
@@ -213,7 +218,9 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
                           {item.translation}
                         </p>
                       ) : (
-                        <p className="mt-1 text-xs text-[var(--color-ink-muted)]">正在翻译…</p>
+                        <p className="mt-1 text-xs text-[var(--color-ink-muted)]">
+                          {t('voice.translating')}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -242,8 +249,8 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
           <button
             type="button"
             onClick={() => (isActive ? void handleStop() : void handleStart())}
-            aria-label={isActive ? '停止录音' : '开始录音'}
-            title={isActive ? '停止录音' : '开始录音'}
+            aria-label={isActive ? t('voice.stopRecording') : t('voice.startRecording')}
+            title={isActive ? t('voice.stopRecording') : t('voice.startRecording')}
             className={`relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)] ${
               isActive
                 ? 'bg-[#e11d48] text-white hover:bg-[#be123c]'

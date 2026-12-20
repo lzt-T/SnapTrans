@@ -6,7 +6,10 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{ColorType, RgbaImage};
 use serde::{Deserialize, Serialize};
+use snaptrans_core::AppLocale;
 use xcap::Monitor;
+
+use crate::i18n;
 
 /// 裁剪图发往视觉模型前的最大长边像素
 const MAX_CROP_EDGE: u32 = 2048;
@@ -48,16 +51,26 @@ pub struct CropRatio {
 
 /// 跨平台截屏抽象，后续可在 Linux Wayland 下替换为 XDG Desktop Portal 实现
 pub trait ScreenCapturer: Send + Sync {
-    fn capture_at_cursor(&self, cursor_pos: Option<(i32, i32)>) -> Result<PendingCapture, String>;
+    fn capture_at_cursor(
+        &self,
+        cursor_pos: Option<(i32, i32)>,
+        locale: AppLocale,
+    ) -> Result<PendingCapture, String>;
 }
 
 /// 基于 `xcap` 的默认桌面截屏实现
 pub struct XcapCapturer;
 
 impl ScreenCapturer for XcapCapturer {
-    fn capture_at_cursor(&self, cursor_pos: Option<(i32, i32)>) -> Result<PendingCapture, String> {
-        let monitor = pick_monitor(cursor_pos)?;
-        let raw_image = monitor.capture_image().map_err(format_capture_error)?;
+    fn capture_at_cursor(
+        &self,
+        cursor_pos: Option<(i32, i32)>,
+        locale: AppLocale,
+    ) -> Result<PendingCapture, String> {
+        let monitor = pick_monitor(cursor_pos, locale)?;
+        let raw_image = monitor
+            .capture_image()
+            .map_err(|err| format_capture_error(err, locale))?;
 
         let monitor_x = monitor.x().unwrap_or(0);
         let monitor_y = monitor.y().unwrap_or(0);
@@ -68,7 +81,7 @@ impl ScreenCapturer for XcapCapturer {
 
         let logical_width = f64::from(raw_image.width()) / scale_factor;
         let logical_height = f64::from(raw_image.height()) / scale_factor;
-        let preview_jpeg = encode_rgba_to_jpeg(&raw_image, PREVIEW_JPEG_QUALITY)?;
+        let preview_jpeg = encode_rgba_to_jpeg(&raw_image, PREVIEW_JPEG_QUALITY, locale)?;
 
         Ok(PendingCapture {
             raw_image,
@@ -83,32 +96,33 @@ impl ScreenCapturer for XcapCapturer {
 }
 
 /// 按鼠标位置选择目标显示器，失败时回退主屏或第一块屏
-fn pick_monitor(cursor_pos: Option<(i32, i32)>) -> Result<Monitor, String> {
+fn pick_monitor(cursor_pos: Option<(i32, i32)>, locale: AppLocale) -> Result<Monitor, String> {
     if let Some((x, y)) = cursor_pos {
         if let Ok(monitor) = Monitor::from_point(x, y) {
             return Ok(monitor);
         }
     }
 
-    let monitors = Monitor::all().map_err(format_capture_error)?;
+    let monitors = Monitor::all().map_err(|err| format_capture_error(err, locale))?;
     if let Some(primary) = monitors.iter().find(|m| m.is_primary().unwrap_or(false)) {
         return Ok(primary.clone());
     }
     monitors
         .into_iter()
         .next()
-        .ok_or_else(|| "未检测到可用显示器".to_string())
+        .ok_or_else(|| i18n::no_monitor_detected(locale).to_string())
 }
 
 /// 消费整屏缓存并按相对比例裁剪压缩，确保裁剪后立即释放整屏像素内存
 pub fn crop_pending_capture(
     pending: PendingCapture,
     ratio: CropRatio,
+    locale: AppLocale,
 ) -> Result<CroppedCapture, String> {
     let img_w = pending.raw_image.width();
     let img_h = pending.raw_image.height();
     if img_w == 0 || img_h == 0 {
-        return Err("截图尺寸无效".to_string());
+        return Err(i18n::invalid_capture_size(locale).to_string());
     }
 
     let rx = ratio.rx.clamp(0.0, 1.0);
@@ -122,7 +136,7 @@ pub fn crop_pending_capture(
     let h = ((rh * f64::from(img_h)).round() as u32).max(1).min(img_h.saturating_sub(y));
 
     if w < 4 || h < 4 {
-        return Err("框选区域过小，请重新选择".to_string());
+        return Err(i18n::selection_too_small(locale).to_string());
     }
 
     let mut cropped = image::imageops::crop_imm(&pending.raw_image, x, y, w, h).to_image();
@@ -138,7 +152,7 @@ pub fn crop_pending_capture(
 
     let width = cropped.width();
     let height = cropped.height();
-    let jpeg_bytes = encode_rgba_to_jpeg(&cropped, CROP_JPEG_QUALITY)?;
+    let jpeg_bytes = encode_rgba_to_jpeg(&cropped, CROP_JPEG_QUALITY, locale)?;
     let jpeg_base64 = BASE64_STANDARD.encode(&jpeg_bytes);
 
     Ok(CroppedCapture {
@@ -150,25 +164,25 @@ pub fn crop_pending_capture(
 }
 
 /// 将 RGBA 图像编码为 RGB JPEG 字节数组
-fn encode_rgba_to_jpeg(img: &RgbaImage, quality: u8) -> Result<Vec<u8>, String> {
+fn encode_rgba_to_jpeg(img: &RgbaImage, quality: u8, locale: AppLocale) -> Result<Vec<u8>, String> {
     let rgb = image::DynamicImage::ImageRgba8(img.clone()).to_rgb8();
     let mut out = Vec::new();
     let mut cursor = Cursor::new(&mut out);
     let mut encoder = JpegEncoder::new_with_quality(&mut cursor, quality);
     encoder
         .encode(&rgb, rgb.width(), rgb.height(), ColorType::Rgb8.into())
-        .map_err(|e| format!("图片编码失败：{e}"))?;
+        .map_err(|e| i18n::image_encode_failed(locale, &e.to_string()))?;
     Ok(out)
 }
 
-/// 将平台底层截屏错误转换为面向用户的中文提示
-fn format_capture_error(err: xcap::XCapError) -> String {
+/// 将平台底层截屏错误转换为按界面语言本地化的提示
+fn format_capture_error(err: xcap::XCapError, locale: AppLocale) -> String {
     let raw = err.to_string();
     if cfg!(target_os = "macos") {
-        format!("屏幕捕获失败，请在「系统设置 → 隐私与安全性 → 屏幕录制」中允许 SnapTrans（详情：{raw}）")
+        i18n::capture_failed_macos(locale, &raw)
     } else if cfg!(target_os = "linux") {
-        format!("屏幕捕获失败，若当前为 Wayland 会话可能暂不支持直接截取（详情：{raw}）")
+        i18n::capture_failed_linux(locale, &raw)
     } else {
-        format!("屏幕捕获失败：{raw}")
+        i18n::capture_failed_generic(locale, &raw)
     }
 }

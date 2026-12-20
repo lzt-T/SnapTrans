@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { useTranslation } from 'react-i18next';
 import { cancelCapture, commitCaptureCrop, getCapturePreview } from '@/services/translateService';
 
 interface Point {
@@ -32,6 +33,7 @@ function buildRect(start: Point, end: Point): SelectionRect {
 
 /** 全屏冻结遮罩框选页：加载二进制 JPEG 预览，松手即按相对比例裁剪并弹窗翻译 */
 export default function CapturePage() {
+  const { t } = useTranslation();
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragStart, setDragStart] = useState<Point | null>(null);
   const [dragCurrent, setDragCurrent] = useState<Point | null>(null);
@@ -161,7 +163,7 @@ export default function CapturePage() {
       {previewUrl && (
         <img
           src={previewUrl}
-          alt="屏幕预览"
+          alt={t('capture.previewAlt')}
           draggable={false}
           onLoad={(e) => handlePreviewLoaded(e.currentTarget)}
           className="pointer-events-none h-full w-full object-fill"
@@ -172,7 +174,7 @@ export default function CapturePage() {
       {!rect && (
         <div className="pointer-events-none fixed inset-0 bg-black/40">
           <div className="fade-slide-down fixed left-1/2 top-6 -translate-x-1/2 rounded-full bg-zinc-900/80 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-sm">
-            拖动鼠标框选区域，松手即译 · Esc 或右键取消
+            {t('capture.overlayHint')}
           </div>
         </div>
       )}

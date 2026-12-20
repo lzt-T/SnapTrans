@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
   pushVoiceAudio,
@@ -15,6 +16,7 @@ export type VoiceStatus = 'idle' | 'connecting' | 'recording';
 
 /** 封装实时录音翻译页面状态、音频采集/播报引擎与会话生命周期 */
 export function useVoiceTranslate(onOpenSettings: () => void) {
+  const { t } = useTranslation();
   const settings = useSettingsStore((s) => s.settings);
   const settingsLoaded = useSettingsStore((s) => s.loaded);
 
@@ -151,7 +153,9 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
       cleanupAudio();
       setStatus('idle');
       if (!isStoppingRef.current) {
-        if (event.reason && event.reason !== '已停止录音') {
+        const isNormalStop =
+          event.reason === '已停止录音' || event.reason === 'Recording stopped';
+        if (event.reason && !isNormalStop) {
           setErrorMessage(event.reason);
         }
         void archiveIfNeeded(lang);
@@ -163,7 +167,7 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
   const handleStart = async () => {
     if (status !== 'idle') return;
     if (!hasApiKey) {
-      setErrorMessage('请先在设置中添加访问密钥后再开始录音翻译');
+      setErrorMessage(t('voice.missingKeyError'));
       onOpenSettings();
       return;
     }
@@ -229,7 +233,7 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     speakEnabledRef.current = next;
     setSpeakEnabled(next);
     if (next) {
-      toast.info('已开启译文播报，建议佩戴耳机避免回声');
+      toast.info(t('voice.speakEnabledToast'));
     } else {
       playerRef.current?.clear();
     }
@@ -241,9 +245,9 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     const text = fullTranslatedText || fullSourceText;
     try {
       await navigator.clipboard.writeText(text);
-      toast.success('已复制译文');
+      toast.success(t('common.copiedTranslation'));
     } catch {
-      toast.error('复制失败');
+      toast.error(t('common.copyFailed'));
     }
   };
 
@@ -253,9 +257,9 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     try {
       const next = await toggleFavorite(historyId);
       setIsFavorite(next);
-      toast.success(next ? '已加入收藏' : '已取消收藏');
+      toast.success(next ? t('common.addedToFavorites') : t('common.removedFromFavorites'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '操作失败');
+      toast.error(err instanceof Error ? err.message : t('common.operationFailed'));
     }
   };
 

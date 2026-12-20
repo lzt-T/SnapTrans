@@ -1,7 +1,7 @@
 <!-- 将以下 Activity 片段合并至 gen/android/app/src/main/AndroidManifest.xml 的 <application> 内 -->
 <activity
     android:name=".ProcessTextActivity"
-    android:label="SnapTrans 翻译"
+    android:label="@string/snaptrans_process_text_label"
     android:theme="@style/Theme.SnapTrans.FloatingPopup"
     android:exported="true"
     android:excludeFromRecents="true"

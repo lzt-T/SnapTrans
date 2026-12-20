@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
   downloadTextFile,
@@ -21,12 +22,14 @@ const HISTORY_FETCH_LIMIT = 500;
 
 /** 封装历史记录与收藏页面的查询、类型筛选、收藏撤销、导出与清理逻辑 */
 export function useHistory() {
+  const { t } = useTranslation();
   const [records, setRecords] = useState<HistoryRecord[]>([]);
   const [keyword, setKeyword] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [modeFilter, setModeFilter] = useState<HistoryModeFilter>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
+  const prevKeywordRef = useRef(keyword);
 
   const filteredRecords =
     modeFilter === 'all'
@@ -37,9 +40,9 @@ export function useHistory() {
   const handleCopy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success('已复制译文');
+      toast.success(t('common.copiedTranslation'));
     } catch {
-      toast.error('复制失败');
+      toast.error(t('common.copyFailed'));
     }
   };
 
@@ -48,9 +51,9 @@ export function useHistory() {
     try {
       await toggleFavorite(id);
       setReloadTick((tick) => tick + 1);
-      toast.success('已恢复收藏');
+      toast.success(t('history.restoredFavorite'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '恢复失败');
+      toast.error(err instanceof Error ? err.message : t('history.restoreFailed'));
     }
   };
 
@@ -67,17 +70,17 @@ export function useHistory() {
         );
       });
       if (next) {
-        toast.success('已加入收藏');
+        toast.success(t('common.addedToFavorites'));
       } else {
-        toast.success('已取消收藏', {
+        toast.success(t('common.removedFromFavorites'), {
           action: {
-            label: '撤销',
+            label: t('common.undo'),
             onClick: () => void handleRestoreFavorite(id),
           },
         });
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '操作失败');
+      toast.error(err instanceof Error ? err.message : t('common.operationFailed'));
     }
   };
 
@@ -86,9 +89,9 @@ export function useHistory() {
     try {
       await deleteHistory(id);
       setRecords((prev) => prev.filter((item) => item.id !== id));
-      toast.success('已删除');
+      toast.success(t('history.deleted'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '删除失败');
+      toast.error(err instanceof Error ? err.message : t('history.deleteFailed'));
     }
   };
 
@@ -97,16 +100,16 @@ export function useHistory() {
     try {
       await clearHistory(true);
       setReloadTick((tick) => tick + 1);
-      toast.success('已清空未收藏记录');
+      toast.success(t('history.clearedUnstarred'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '清空失败');
+      toast.error(err instanceof Error ? err.message : t('history.clearFailed'));
     }
   };
 
   /** 导出当前可见收藏条目为 Markdown 或 CSV（UTF-8 BOM） */
   const handleExportFavorites = (format: 'md' | 'csv') => {
     if (filteredRecords.length === 0) {
-      toast.info('当前没有可导出的收藏内容');
+      toast.info(t('history.noFavoritesToExport'));
       return;
     }
     const dateSlug = formatExportDate();
@@ -117,30 +120,34 @@ export function useHistory() {
           formatFavoritesCsv(filteredRecords),
           'text/csv;charset=utf-8',
         );
-        toast.success(`已导出 ${filteredRecords.length} 条收藏（CSV）`);
+        toast.success(t('history.exportedCsv', { count: filteredRecords.length }));
       } else {
         downloadTextFile(
           `snaptrans-favorites-${dateSlug}.md`,
           formatFavoritesMarkdown(filteredRecords),
           'text/markdown;charset=utf-8',
         );
-        toast.success(`已导出 ${filteredRecords.length} 条收藏（Markdown）`, {
+        toast.success(t('history.exportedMarkdown', { count: filteredRecords.length }), {
           action: {
-            label: '同时导出 CSV',
+            label: t('history.alsoExportCsv'),
             onClick: () => handleExportFavorites('csv'),
           },
         });
       }
     } catch {
-      toast.error('导出失败，请稍后重试');
+      toast.error(t('history.exportFailed'));
     }
   };
 
-  /** 随筛选条件与关键词防抖加载本地记录，忽略过期响应 */
+  /** 仅在关键词输入时防抖加载；切换筛选标签或刷新时立即请求，避免旧数据短暂闪烁 */
   useEffect(() => {
     let active = true;
-    const timer = window.setTimeout(async () => {
-      setIsLoading(true);
+    const isKeywordChange = keyword !== prevKeywordRef.current;
+    prevKeywordRef.current = keyword;
+    const delay = isKeywordChange ? 150 : 0;
+
+    setIsLoading(true);
+    const load = async () => {
       try {
         const list = await listHistory(keyword, onlyFavorites, HISTORY_FETCH_LIMIT);
         if (active) {
@@ -148,18 +155,25 @@ export function useHistory() {
         }
       } catch (err) {
         if (active) {
-          toast.error(err instanceof Error ? err.message : '读取记录失败');
+          toast.error(err instanceof Error ? err.message : t('history.loadFailed'));
         }
       } finally {
         if (active) {
           setIsLoading(false);
         }
       }
-    }, 150);
+    };
+
+    const timer = delay > 0 ? window.setTimeout(() => void load(), delay) : null;
+    if (delay === 0) {
+      void load();
+    }
 
     return () => {
       active = false;
-      window.clearTimeout(timer);
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
     };
   }, [keyword, onlyFavorites, reloadTick]);
 

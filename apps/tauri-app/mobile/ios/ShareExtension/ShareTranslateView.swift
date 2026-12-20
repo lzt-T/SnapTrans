@@ -4,30 +4,110 @@ import UIKit
 /// App Group 标识符，与主 App entitlements 保持一致以共享 snaptrans.db
 private let appGroupIdentifier = "group.com.snaptrans.app"
 
+/// 原生 Share Extension 双语文案表
+private struct ShareStrings {
+    let isZh: Bool
+    let preparing: String
+    let pendingConfig: String
+    let missingKey: String
+    let error: String
+    let failed: String
+    let initFailedPrefix: String
+    let targetLangLabel: String
+    let translating: String
+    let dictMode: String
+    let sentenceMode: String
+    let favorite: String
+    let favorited: String
+    let copy: String
+    let copied: String
+    let languages: [(code: String, label: String)]
+
+    static let zh = ShareStrings(
+        isZh: true,
+        preparing: "准备中",
+        pendingConfig: "待配置",
+        missingKey: "请先在 SnapTrans 主应用中填写 Gemini 访问密钥。",
+        error: "错误",
+        failed: "失败",
+        initFailedPrefix: "初始化翻译核心失败：",
+        targetLangLabel: "目标语言",
+        translating: "正在翻译…",
+        dictMode: "词典",
+        sentenceMode: "句子",
+        favorite: "收藏",
+        favorited: "已收藏",
+        copy: "复制译文",
+        copied: "已复制",
+        languages: [
+            ("zh-CN", "简体中文"),
+            ("en", "英语"),
+            ("ja", "日语"),
+            ("ko", "韩语"),
+            ("fr", "法语"),
+            ("de", "德语"),
+            ("es", "西班牙语"),
+        ]
+    )
+
+    static let en = ShareStrings(
+        isZh: false,
+        preparing: "Preparing",
+        pendingConfig: "Setup",
+        missingKey: "Please open SnapTrans and add your Gemini API key first.",
+        error: "Error",
+        failed: "Failed",
+        initFailedPrefix: "Failed to initialize translation core: ",
+        targetLangLabel: "Target language",
+        translating: "Translating…",
+        dictMode: "Dict",
+        sentenceMode: "Sentence",
+        favorite: "Save",
+        favorited: "Saved",
+        copy: "Copy",
+        copied: "Copied",
+        languages: [
+            ("zh-CN", "Chinese (Simplified)"),
+            ("en", "English"),
+            ("ja", "Japanese"),
+            ("ko", "Korean"),
+            ("fr", "French"),
+            ("de", "German"),
+            ("es", "Spanish"),
+        ]
+    )
+
+    static func resolve(_ pref: String?) -> ShareStrings {
+        switch pref?.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "zh-CN":
+            return .zh
+        case "en":
+            return .en
+        default:
+            let preferred = (Locale.preferredLanguages.first ?? "en").lowercased()
+            if preferred == "zh" || preferred.hasPrefix("zh-") || preferred.hasPrefix("zh_") {
+                return .zh
+            }
+            return .en
+        }
+    }
+}
+
 /// 原生 SwiftUI 轻量翻译卡片，通过 UniFFI 直调 Rust 核心流式翻译
 struct ShareTranslateView: View {
     let sourceText: String
     let onDismiss: () -> Void
 
+    @State private var strings = ShareStrings.resolve("system")
     @State private var translatedText = ""
-    @State private var modeLabel = "准备中"
-    @State private var targetLang = "zh-CN"
+    @State private var modeLabel = ShareStrings.resolve("system").preparing
+    @State private var targetLang = ShareStrings.resolve("system").isZh ? "zh-CN" : "en"
     @State private var isTranslating = false
     @State private var errorMessage: String?
     @State private var historyId: Int64?
     @State private var isFavorite = false
     @State private var copied = false
     @State private var client: SnapTransClient?
-
-    private let languages: [(code: String, label: String)] = [
-        ("zh-CN", "简体中文"),
-        ("en", "英语"),
-        ("ja", "日语"),
-        ("ko", "韩语"),
-        ("fr", "法语"),
-        ("de", "德语"),
-        ("es", "西班牙语"),
-    ]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -49,8 +129,8 @@ struct ShareTranslateView: View {
 
                     Spacer()
 
-                    Picker("目标语言", selection: $targetLang) {
-                        ForEach(languages, id: \.code) { item in
+                    Picker(strings.targetLangLabel, selection: $targetLang) {
+                        ForEach(strings.languages, id: \.code) { item in
                             Text(item.label).tag(item.code)
                         }
                     }
@@ -86,7 +166,7 @@ struct ShareTranslateView: View {
                     } else if translatedText.isEmpty && isTranslating {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("正在翻译…")
+                            Text(strings.translating)
                                 .font(.system(size: 14))
                                 .foregroundStyle(.secondary)
                         }
@@ -108,7 +188,7 @@ struct ShareTranslateView: View {
                     Button {
                         toggleFavorite()
                     } label: {
-                        Label(isFavorite ? "已收藏" : "收藏", systemImage: isFavorite ? "star.fill" : "star")
+                        Label(isFavorite ? strings.favorited : strings.favorite, systemImage: isFavorite ? "star.fill" : "star")
                             .font(.system(size: 13, weight: .medium))
                     }
                     .buttonStyle(.bordered)
@@ -118,7 +198,7 @@ struct ShareTranslateView: View {
                         UIPasteboard.general.string = translatedText
                         copied = true
                     } label: {
-                        Label(copied ? "已复制" : "复制译文", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        Label(copied ? strings.copied : strings.copy, systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 13, weight: .medium))
                     }
                     .buttonStyle(.borderedProminent)
@@ -146,18 +226,22 @@ struct ShareTranslateView: View {
                 let settings = try created.getSettings()
                 DispatchQueue.main.async {
                     client = created
-                    targetLang = settings.defaultTargetLang.isEmpty ? "zh-CN" : settings.defaultTargetLang
+                    let resolved = ShareStrings.resolve(settings.language)
+                    strings = resolved
+                    targetLang = settings.defaultTargetLang.isEmpty
+                        ? (resolved.isZh ? "zh-CN" : "en")
+                        : settings.defaultTargetLang
                     if !settings.hasApiKey {
-                        modeLabel = "待配置"
-                        errorMessage = "请先在 SnapTrans 主应用中填写 Gemini 访问密钥。"
+                        modeLabel = resolved.pendingConfig
+                        errorMessage = resolved.missingKey
                     } else {
                         startTranslation(lang: targetLang)
                     }
                 }
             } catch {
                 DispatchQueue.main.async {
-                    modeLabel = "错误"
-                    errorMessage = "初始化翻译核心失败：\(error.localizedDescription)"
+                    modeLabel = strings.error
+                    errorMessage = "\(strings.initFailedPrefix)\(error.localizedDescription)"
                 }
             }
         }
@@ -175,7 +259,7 @@ struct ShareTranslateView: View {
         let callback = SwiftStreamCallback(
             onStarted: { mode in
                 DispatchQueue.main.async {
-                    modeLabel = (mode == "word") ? "词典" : "句子"
+                    modeLabel = (mode == "word") ? strings.dictMode : strings.sentenceMode
                 }
             },
             onDelta: { delta in
@@ -192,7 +276,7 @@ struct ShareTranslateView: View {
             },
             onError: { msg in
                 DispatchQueue.main.async {
-                    modeLabel = "失败"
+                    modeLabel = strings.failed
                     errorMessage = msg
                     isTranslating = false
                 }

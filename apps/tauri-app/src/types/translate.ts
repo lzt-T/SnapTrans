@@ -1,6 +1,9 @@
 /** 翻译模式：自动识别、词典释义、整句翻译、截图翻译或实时语音翻译 */
 export type TranslateMode = 'auto' | 'word' | 'sentence' | 'screenshot' | 'voice';
 
+/** 界面语言偏好 */
+export type AppLanguage = 'system' | 'zh-CN' | 'en';
+
 /** 主题偏好 */
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -39,6 +42,7 @@ export interface AppSettings {
   defaultSourceLang: string;
   defaultTargetLang: string;
   theme: ThemeMode;
+  language: AppLanguage;
   shortcutScreenshot: string;
   shortcutToggleMain: string;
   autoCheckUpdates: boolean;

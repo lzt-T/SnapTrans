@@ -7,6 +7,17 @@
     <script>
       (function () {
         var params = new URLSearchParams(window.location.search);
+        var paramLang = params.get('lang');
+        var sysLang = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
+        var lower = String(sysLang).trim().toLowerCase();
+        var resolvedLang =
+          paramLang === 'zh-CN' || paramLang === 'en'
+            ? paramLang
+            : lower === 'zh' || lower.indexOf('zh-') === 0 || lower.indexOf('zh_') === 0
+              ? 'zh-CN'
+              : 'en';
+        document.documentElement.lang = resolvedLang;
+
         var view = params.get('view');
         if (view === 'capture') {
           document.documentElement.classList.add('capture-transparent');

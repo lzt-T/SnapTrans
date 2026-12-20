@@ -1,4 +1,5 @@
-import type { ThemeMode, TranslateMode } from '@/types/translate';
+import i18n from '@/i18n';
+import type { AppLanguage, ThemeMode, TranslateMode } from '@/types/translate';
 
 /** 语言选项定义 */
 export interface LanguageOption {
@@ -6,72 +7,106 @@ export interface LanguageOption {
   label: string;
 }
 
-/** 支持的源语言列表（含自动检测） */
-export const SOURCE_LANGUAGES: LanguageOption[] = [
-  { code: 'auto', label: '自动检测' },
-  { code: 'zh-CN', label: '简体中文' },
-  { code: 'en', label: '英语' },
-  { code: 'ja', label: '日语' },
-  { code: 'ko', label: '韩语' },
-  { code: 'fr', label: '法语' },
-  { code: 'de', label: '德语' },
-  { code: 'es', label: '西班牙语' },
-];
+/** 支持的源语言代码（含自动检测） */
+export const SOURCE_LANGUAGE_CODES = [
+  'auto',
+  'zh-CN',
+  'en',
+  'ja',
+  'ko',
+  'fr',
+  'de',
+  'es',
+] as const;
 
-/** 支持的目标语言列表 */
-export const TARGET_LANGUAGES: LanguageOption[] = SOURCE_LANGUAGES.filter(
-  (lang) => lang.code !== 'auto',
+export type SupportedLanguageCode = (typeof SOURCE_LANGUAGE_CODES)[number];
+
+/** 支持的目标语言代码（不含自动检测） */
+export const TARGET_LANGUAGE_CODES = SOURCE_LANGUAGE_CODES.filter(
+  (code): code is Exclude<SupportedLanguageCode, 'auto'> => code !== 'auto',
 );
 
-/** 语言代码到展示名称的映射表 */
-export const LANGUAGE_LABEL_MAP: Record<string, string> = Object.fromEntries(
-  SOURCE_LANGUAGES.map((item) => [item.code, item.label]),
-);
+/** 翻译模式切换顺序 */
+export const TRANSLATE_MODE_CODES: TranslateMode[] = ['auto', 'word', 'sentence'];
 
-/** 翻译模式文案映射表 */
-export const MODE_LABEL_MAP: Record<TranslateMode, string> = {
-  auto: '智能',
-  word: '词典',
-  sentence: '句子',
-  screenshot: '截图',
-  voice: '语音',
-};
+/** 推荐的 Gemini 模型 ID 列表 */
+export const GEMINI_MODEL_IDS = [
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-4-neon',
+] as const;
 
-/** 翻译模式切换选项 */
-export const TRANSLATE_MODES: Array<{ value: TranslateMode; label: string }> = [
-  { value: 'auto', label: '智能' },
-  { value: 'word', label: '词典' },
-  { value: 'sentence', label: '句子' },
-];
+export type SupportedModelId = (typeof GEMINI_MODEL_IDS)[number];
+
+/** 外观主题选项值 */
+export const THEME_OPTION_CODES: ThemeMode[] = ['system', 'light', 'dark'];
+
+/** 界面语言偏好选项值 */
+export const LANGUAGE_PREFERENCE_CODES: AppLanguage[] = ['system', 'zh-CN', 'en'];
+
+/** 按当前界面语言解析语种展示名称 */
+export function getLanguageLabel(code: string): string {
+  const key = `languages.${code}`;
+  return i18n.exists(key) ? i18n.t(key as `languages.${SupportedLanguageCode}`) : code;
+}
+
+/** 按当前界面语言获取源语言列表（含自动检测） */
+export function getSourceLanguages(): LanguageOption[] {
+  return SOURCE_LANGUAGE_CODES.map((code) => ({
+    code,
+    label: i18n.t(`languages.${code}`),
+  }));
+}
+
+/** 按当前界面语言获取目标语言列表 */
+export function getTargetLanguages(): LanguageOption[] {
+  return TARGET_LANGUAGE_CODES.map((code) => ({
+    code,
+    label: i18n.t(`languages.${code}`),
+  }));
+}
+
+/** 按当前界面语言解析翻译模式标签 */
+export function getModeLabel(mode: TranslateMode): string {
+  return i18n.t(`modes.${mode}`);
+}
+
+/** 按当前界面语言获取翻译模式切换选项 */
+export function getTranslateModes(): Array<{ value: TranslateMode; label: string }> {
+  return TRANSLATE_MODE_CODES.map((value) => ({
+    value,
+    label: i18n.t(`modes.${value}`),
+  }));
+}
 
 /** 推荐的 Gemini 模型选项 */
 export interface GeminiModelOption {
-  id: string;
+  id: SupportedModelId;
   name: string;
   description: string;
 }
 
-export const GEMINI_MODELS: GeminiModelOption[] = [
-  {
-    id: 'gemini-4-hydrogen',
-    name: '均衡首选',
-    description: '译文自然准确，兼顾响应速度与日常成本',
-  },
-  {
-    id: 'gemini-3.5-flash-lite',
-    name: '极速轻量',
-    description: '出词飞快，适合高频查词与短句翻译',
-  },
-  {
-    id: 'gemini-4-neon',
-    name: '深度精译',
-    description: '语境理解更细腻，适合长难句与专业表达',
-  },
-];
+/** 按当前界面语言获取推荐 Gemini 模型列表 */
+export function getGeminiModels(): GeminiModelOption[] {
+  return GEMINI_MODEL_IDS.map((id) => ({
+    id,
+    name: i18n.t(`models.${id}.name`),
+    description: i18n.t(`models.${id}.description`),
+  }));
+}
 
-/** 外观主题选项 */
-export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
-  { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' },
-];
+/** 按当前界面语言获取外观主题选项 */
+export function getThemeOptions(): Array<{ value: ThemeMode; label: string }> {
+  return THEME_OPTION_CODES.map((value) => ({
+    value,
+    label: i18n.t(`settings.themeOptions.${value}`),
+  }));
+}
+
+/** 按当前界面语言获取界面语言偏好选项 */
+export function getLanguagePreferenceOptions(): Array<{ value: AppLanguage; label: string }> {
+  return LANGUAGE_PREFERENCE_CODES.map((value) => ({
+    value,
+    label: i18n.t(`settings.languageOptions.${value}`),
+  }));
+}

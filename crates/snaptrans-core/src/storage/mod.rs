@@ -5,8 +5,9 @@ use chrono::Utc;
 use rusqlite::{params, Connection};
 
 use crate::error::CoreError;
+use crate::i18n::{default_target_lang_for_locale, AppLocale};
 use crate::translator::DEFAULT_GEMINI_MODEL;
-use crate::types::{AppSettings, HistoryRecord, TranslateMode};
+use crate::types::{AppSettings, HistoryRecord, TranslateMode, DEFAULT_LANGUAGE};
 
 /// 应用设置存储键名
 const KEY_GEMINI_API_KEY: &str = "gemini_api_key";
@@ -14,6 +15,7 @@ const KEY_GEMINI_MODEL: &str = "gemini_model";
 const KEY_DEFAULT_SOURCE_LANG: &str = "default_source_lang";
 const KEY_DEFAULT_TARGET_LANG: &str = "default_target_lang";
 const KEY_THEME: &str = "theme";
+const KEY_LANGUAGE: &str = "language";
 const KEY_SHORTCUT_SCREENSHOT: &str = "shortcut_screenshot";
 const KEY_SHORTCUT_TOGGLE_MAIN: &str = "shortcut_toggle_main";
 const KEY_AUTO_CHECK_UPDATES: &str = "auto_check_updates";
@@ -69,8 +71,17 @@ impl Storage {
         Ok(())
     }
 
-    /// 读取全部应用设置，缺失字段使用默认值兜底
+    /// 读取全部应用设置，缺失字段使用默认值兜底（新用户默认目标语言按系统语言推导）
     pub fn get_settings(&self) -> Result<AppSettings, CoreError> {
+        let system_tag = sys_locale::get_locale();
+        self.get_settings_with_locale(system_tag.as_deref())
+    }
+
+    /// 使用指定的系统语言标签读取全部应用设置（便于测试确定性验证首次启动推导逻辑）
+    pub fn get_settings_with_locale(
+        &self,
+        system_tag: Option<&str>,
+    ) -> Result<AppSettings, CoreError> {
         let conn = self.conn.lock().map_err(|e| CoreError::Storage(e.to_string()))?;
         let mut stmt = conn.prepare("SELECT key, value FROM app_settings")?;
         let rows = stmt.query_map([], |row| {
@@ -78,14 +89,19 @@ impl Storage {
         })?;
 
         let mut settings = AppSettings::default();
+        let mut has_saved_target_lang = false;
         for row in rows {
             let (key, value) = row?;
             match key.as_str() {
                 KEY_GEMINI_API_KEY => settings.gemini_api_key = value,
                 KEY_GEMINI_MODEL if !value.trim().is_empty() => settings.gemini_model = value,
                 KEY_DEFAULT_SOURCE_LANG => settings.default_source_lang = value,
-                KEY_DEFAULT_TARGET_LANG => settings.default_target_lang = value,
+                KEY_DEFAULT_TARGET_LANG => {
+                    has_saved_target_lang = true;
+                    settings.default_target_lang = value;
+                }
                 KEY_THEME => settings.theme = value,
+                KEY_LANGUAGE if !value.trim().is_empty() => settings.language = value,
                 KEY_SHORTCUT_SCREENSHOT => settings.shortcut_screenshot = value,
                 KEY_SHORTCUT_TOGGLE_MAIN => settings.shortcut_toggle_main = value,
                 KEY_AUTO_CHECK_UPDATES => {
@@ -94,6 +110,10 @@ impl Storage {
                 KEY_IGNORED_UPDATE_VERSION => settings.ignored_update_version = value,
                 _ => {}
             }
+        }
+        if !has_saved_target_lang {
+            let system_locale = AppLocale::from_system_tag(system_tag);
+            settings.default_target_lang = default_target_lang_for_locale(system_locale).to_string();
         }
         Ok(settings)
     }
@@ -107,6 +127,11 @@ impl Storage {
         } else {
             settings.gemini_model.trim()
         };
+        let language = if settings.language.trim().is_empty() {
+            DEFAULT_LANGUAGE
+        } else {
+            settings.language.trim()
+        };
 
         let auto_check_value = if settings.auto_check_updates { "true" } else { "false" };
         let pairs = [
@@ -115,6 +140,7 @@ impl Storage {
             (KEY_DEFAULT_SOURCE_LANG, settings.default_source_lang.as_str()),
             (KEY_DEFAULT_TARGET_LANG, settings.default_target_lang.as_str()),
             (KEY_THEME, settings.theme.as_str()),
+            (KEY_LANGUAGE, language),
             (KEY_SHORTCUT_SCREENSHOT, settings.shortcut_screenshot.trim()),
             (KEY_SHORTCUT_TOGGLE_MAIN, settings.shortcut_toggle_main.trim()),
             (KEY_AUTO_CHECK_UPDATES, auto_check_value),
@@ -315,13 +341,19 @@ mod tests {
     #[test]
     fn settings_roundtrip() {
         let storage = Storage::open_in_memory().unwrap();
-        let initial = storage.get_settings().unwrap();
+        let initial = storage.get_settings_with_locale(Some("zh-CN")).unwrap();
         assert_eq!(initial.gemini_model, DEFAULT_GEMINI_MODEL);
         assert_eq!(initial.theme, "system");
+        assert_eq!(initial.language, "system");
+        assert_eq!(initial.default_target_lang, "zh-CN");
         assert_eq!(initial.shortcut_screenshot, "Alt+S");
         assert_eq!(initial.shortcut_toggle_main, "Alt+Q");
         assert!(initial.auto_check_updates);
         assert_eq!(initial.ignored_update_version, "");
+
+        let initial_en = storage.get_settings_with_locale(Some("en-US")).unwrap();
+        assert_eq!(initial_en.default_target_lang, "en");
+        assert_eq!(initial_en.language, "system");
 
         let updated = AppSettings {
             gemini_api_key: "  test-key  ".to_string(),
@@ -329,6 +361,7 @@ mod tests {
             default_source_lang: "en".to_string(),
             default_target_lang: "zh-CN".to_string(),
             theme: "dark".to_string(),
+            language: " en ".to_string(),
             shortcut_screenshot: "  Ctrl+Shift+S ".to_string(),
             shortcut_toggle_main: "Alt+W".to_string(),
             auto_check_updates: false,
@@ -336,14 +369,32 @@ mod tests {
         };
         storage.save_settings(&updated).unwrap();
 
-        let loaded = storage.get_settings().unwrap();
+        let loaded = storage.get_settings_with_locale(Some("en-US")).unwrap();
         assert_eq!(loaded.gemini_api_key, "test-key");
         assert_eq!(loaded.gemini_model, "gemini-3.5-flash-lite");
         assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.language, "en");
+        assert_eq!(loaded.default_target_lang, "zh-CN");
         assert_eq!(loaded.shortcut_screenshot, "Ctrl+Shift+S");
         assert_eq!(loaded.shortcut_toggle_main, "Alt+W");
         assert!(!loaded.auto_check_updates);
         assert_eq!(loaded.ignored_update_version, "v0.2.0");
+    }
+
+    #[test]
+    fn legacy_db_preserves_target_lang_and_defaults_language_system() {
+        let storage = Storage::open_in_memory().unwrap();
+        {
+            let conn = storage.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (?1, ?2)",
+                params![KEY_DEFAULT_TARGET_LANG, "ja"],
+            )
+            .unwrap();
+        }
+        let loaded = storage.get_settings_with_locale(Some("en-US")).unwrap();
+        assert_eq!(loaded.default_target_lang, "ja");
+        assert_eq!(loaded.language, "system");
     }
 
     #[test]

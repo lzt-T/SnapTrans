@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
   getPopupImage,
@@ -16,6 +17,7 @@ export type PopupViewMode = 'overlay' | 'text';
 
 /** 封装独立截图结果浮窗的图像加载、识别请求、置顶、收藏与复制流程 */
 export function useScreenshotPopup() {
+  const { t } = useTranslation();
   const settings = useSettingsStore((s) => s.settings);
   const settingsLoaded = useSettingsStore((s) => s.loaded);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
@@ -50,7 +52,9 @@ export function useScreenshotPopup() {
   }, []);
 
   const canUseOverlay = hasRenderableBoxes(blocks);
-  const isMissingKey = errorMessage.includes('API Key') || errorMessage.includes('密钥');
+  // 直接基于持久化设置判断是否缺失 API Key，避免耦合错误文案语言
+  const isMissingKey =
+    Boolean(errorMessage) && settingsLoaded && !settings.geminiApiKey.trim();
   const fullTranslation = blocks
     .map((b) => b.translation.trim())
     .filter(Boolean)
@@ -101,18 +105,18 @@ export function useScreenshotPopup() {
       await getCurrentWindow().setAlwaysOnTop(next);
       setIsPinned(next);
     } catch {
-      toast.error('切换置顶失败');
+      toast.error(t('popup.pinFailed'));
     }
   };
 
   /** 复制指定文本到剪贴板 */
-  const handleCopyText = async (text: string, label = '已复制译文') => {
+  const handleCopyText = async (text: string, label?: string) => {
     if (!text.trim()) return;
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(label);
+      toast.success(label ?? t('common.copiedTranslation'));
     } catch {
-      toast.error('复制失败');
+      toast.error(t('common.copyFailed'));
     }
   };
 
@@ -122,9 +126,9 @@ export function useScreenshotPopup() {
     try {
       const next = await toggleFavorite(historyId);
       setIsFavorite(next);
-      toast.success(next ? '已加入收藏' : '已取消收藏');
+      toast.success(next ? t('common.addedToFavorites') : t('common.removedFromFavorites'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '操作失败');
+      toast.error(err instanceof Error ? err.message : t('common.operationFailed'));
     }
   };
 
@@ -153,7 +157,7 @@ export function useScreenshotPopup() {
       })
       .catch((err) => {
         if (active) {
-          setErrorMessage(err instanceof Error ? err.message : '无法加载截图');
+          setErrorMessage(err instanceof Error ? err.message : t('popup.loadImageFailed'));
           setIsLoading(false);
           ensureWindowVisible();
         }
@@ -170,7 +174,7 @@ export function useScreenshotPopup() {
         urlRef.current = null;
       }
     };
-  }, [loadSettings, ensureWindowVisible]);
+  }, [loadSettings, ensureWindowVisible, t]);
 
   /** 出现错误提示时立即确保浮窗可见 */
   useEffect(() => {

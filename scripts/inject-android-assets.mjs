@@ -2,7 +2,7 @@
  * 跨平台 Android CI 资产注入脚本（幂等）：
  * 1. 复制 libsnaptrans_ffi.so 至 jniLibs/arm64-v8a
  * 2. 复制 UniFFI Kotlin 绑定、ProcessTextActivity 与 MainActivity（Edge-to-Edge 安全区适配）源码
- * 3. 复制透明浮窗主题样式 styles-snaptrans-popup.xml
+ * 3. 复制透明浮窗主题样式 styles-snaptrans-popup.xml 与多语言字符串资源 strings-snaptrans.xml
  * 4. 复制 UniFFI/JNA Release ProGuard 规则 proguard-snaptrans-ffi.pro 至 gen/android/app/
  * 5. 将 AndroidManifest.process-text.snippet.xml 合并进 AndroidManifest.xml
  * 6. 幂等声明录音与音频设置权限及可选麦克风硬件特性
@@ -190,6 +190,8 @@ function main() {
   const mobileAndroidDir = path.join(repoRoot, 'apps', 'tauri-app', 'mobile', 'android');
   const javaSrcDir = path.join(mobileAndroidDir, 'src', 'main', 'java');
   const stylesSrcPath = path.join(mobileAndroidDir, 'src', 'main', 'res', 'values', 'styles.xml');
+  const stringsEnSrcPath = path.join(mobileAndroidDir, 'src', 'main', 'res', 'values', 'strings.xml');
+  const stringsZhSrcPath = path.join(mobileAndroidDir, 'src', 'main', 'res', 'values-zh', 'strings.xml');
   const proguardSrcPath = path.join(mobileAndroidDir, 'proguard-snaptrans-ffi.pro');
   const manifestSnippetPath = path.join(mobileAndroidDir, 'AndroidManifest.process-text.snippet.xml');
   const genAndroidAppDir = path.join(genAndroidDir, 'app');
@@ -201,10 +203,12 @@ function main() {
   const jniDir = path.join(genAndroidMain, 'jniLibs', 'arm64-v8a');
   const javaDir = path.join(genAndroidMain, 'java');
   const resDir = path.join(genAndroidMain, 'res', 'values');
+  const resZhDir = path.join(genAndroidMain, 'res', 'values-zh');
 
   fs.mkdirSync(jniDir, { recursive: true });
   fs.mkdirSync(javaDir, { recursive: true });
   fs.mkdirSync(resDir, { recursive: true });
+  fs.mkdirSync(resZhDir, { recursive: true });
 
   fs.copyFileSync(soPath, path.join(jniDir, 'libsnaptrans_ffi.so'));
   if (fs.existsSync(kotlinOut)) {
@@ -215,6 +219,12 @@ function main() {
   }
   if (fs.existsSync(stylesSrcPath)) {
     fs.copyFileSync(stylesSrcPath, path.join(resDir, 'styles-snaptrans-popup.xml'));
+  }
+  if (fs.existsSync(stringsEnSrcPath)) {
+    fs.copyFileSync(stringsEnSrcPath, path.join(resDir, 'strings-snaptrans.xml'));
+  }
+  if (fs.existsSync(stringsZhSrcPath)) {
+    fs.copyFileSync(stringsZhSrcPath, path.join(resZhDir, 'strings-snaptrans.xml'));
   }
   if (fs.existsSync(proguardSrcPath)) {
     fs.copyFileSync(proguardSrcPath, path.join(genAndroidAppDir, 'proguard-snaptrans-ffi.pro'));

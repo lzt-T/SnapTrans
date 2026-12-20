@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   AlignLeft,
   Copy,
@@ -20,12 +21,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { TARGET_LANGUAGES } from '@/constants/languages';
+import { getTargetLanguages } from '@/constants/languages';
 import { renderTranslatedCanvas } from '@/pages/screenshot-popup/renderBlocks';
 import { useScreenshotPopup } from '@/pages/screenshot-popup/useScreenshotPopup';
 
 /** 独立紧凑截图翻译结果浮窗：36px 极薄单色工具条 + 银白扫描光带 + 原图/对照双视图 */
 export default function ScreenshotPopupPage() {
+  const { t } = useTranslation();
+  const targetLanguages = getTargetLanguages();
   const {
     imageUrl,
     blocks,
@@ -80,13 +83,13 @@ export default function ScreenshotPopupPage() {
         <div className="flex items-center gap-1.5">
           <Select value={targetLang} onValueChange={handleChangeTargetLang}>
             <SelectTrigger
-              aria-label="目标语言"
+              aria-label={t('popup.targetLangAria')}
               className="h-6 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[11px] font-medium hover:bg-[var(--color-surface-muted)]"
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {TARGET_LANGUAGES.map((lang) => (
+              {targetLanguages.map((lang) => (
                 <SelectItem key={lang.code} value={lang.code}>
                   {lang.label}
                 </SelectItem>
@@ -100,7 +103,11 @@ export default function ScreenshotPopupPage() {
                 type="button"
                 onClick={() => setViewMode('overlay')}
                 disabled={!canUseOverlay}
-                title={canUseOverlay ? '原图贴字视图' : '当前结果无位置信息，已切换文本对照'}
+                title={
+                  canUseOverlay
+                    ? t('popup.overlayViewTitle')
+                    : t('popup.overlayUnavailableTitle')
+                }
                 className={`flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
                   viewMode === 'overlay'
                     ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-xs'
@@ -108,7 +115,7 @@ export default function ScreenshotPopupPage() {
                 }`}
               >
                 <Layers className="h-3 w-3" />
-                原图
+                {t('popup.overlayLabel')}
               </button>
               <button
                 type="button"
@@ -120,7 +127,7 @@ export default function ScreenshotPopupPage() {
                 }`}
               >
                 <AlignLeft className="h-3 w-3" />
-                对照
+                {t('popup.textLabel')}
               </button>
             </div>
           )}
@@ -134,8 +141,8 @@ export default function ScreenshotPopupPage() {
               onPointerUp={() => setPeekingOriginal(false)}
               onPointerLeave={() => setPeekingOriginal(false)}
               onPointerCancel={() => setPeekingOriginal(false)}
-              title="按住对比原图"
-              aria-label="按住对比原图"
+              title={t('popup.peekOriginalTitle')}
+              aria-label={t('popup.peekOriginalTitle')}
               className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ${
                 peekingOriginal
                   ? 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)]'
@@ -149,9 +156,9 @@ export default function ScreenshotPopupPage() {
           {fullTranslation && (
             <button
               type="button"
-              onClick={() => void handleCopyText(fullTranslation, '已复制全部译文')}
-              title="复制全部译文"
-              aria-label="复制全部译文"
+              onClick={() => void handleCopyText(fullTranslation, t('popup.copiedAll'))}
+              title={t('popup.copyAllTitle')}
+              aria-label={t('popup.copyAllTitle')}
               className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-colors duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
             >
               <Copy className="h-3.5 w-3.5" />
@@ -162,8 +169,8 @@ export default function ScreenshotPopupPage() {
             <button
               type="button"
               onClick={() => void handleToggleFavorite()}
-              title={isFavorite ? '取消收藏' : '加入收藏'}
-              aria-label={isFavorite ? '取消收藏' : '加入收藏'}
+              title={isFavorite ? t('common.unfavorite') : t('common.favorite')}
+              aria-label={isFavorite ? t('common.unfavorite') : t('common.favorite')}
               className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ${
                 isFavorite
                   ? 'text-[var(--color-star)] hover:bg-[var(--color-star-bg)]'
@@ -177,8 +184,8 @@ export default function ScreenshotPopupPage() {
           <button
             type="button"
             onClick={() => void handleTogglePin()}
-            title={isPinned ? '取消置顶' : '窗口置顶'}
-            aria-label={isPinned ? '取消置顶' : '窗口置顶'}
+            title={isPinned ? t('popup.unpinTitle') : t('popup.pinTitle')}
+            aria-label={isPinned ? t('popup.unpinTitle') : t('popup.pinTitle')}
             className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ${
               isPinned
                 ? 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)]'
@@ -191,8 +198,8 @@ export default function ScreenshotPopupPage() {
           <button
             type="button"
             onClick={handleClose}
-            title="关闭 (Esc)"
-            aria-label="关闭"
+            title={t('popup.closeTitle')}
+            aria-label={t('common.close')}
             className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-colors duration-150 hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)]"
           >
             <X className="h-3.5 w-3.5" />
@@ -208,7 +215,7 @@ export default function ScreenshotPopupPage() {
             {isMissingKey ? (
               <Button type="button" size="sm" onClick={handleOpenSettings}>
                 <KeyRound className="h-3.5 w-3.5" />
-                打开主窗口设置
+                {t('popup.openMainSettings')}
               </Button>
             ) : (
               <Button
@@ -218,15 +225,17 @@ export default function ScreenshotPopupPage() {
                 onClick={() => void runTranslate(targetLang)}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                重试
+                {t('common.retry')}
               </Button>
             )}
           </div>
         ) : !isLoading && blocks.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center">
-            <p className="text-sm font-medium text-[var(--color-ink)]">未识别到文字</p>
+            <p className="text-sm font-medium text-[var(--color-ink)]">
+              {t('popup.noTextTitle')}
+            </p>
             <p className="text-xs text-[var(--color-ink-muted)]">
-              请尝试重新框选包含清晰文字的区域
+              {t('popup.noTextSubtitle')}
             </p>
           </div>
         ) : viewMode === 'text' && !isLoading ? (
@@ -247,9 +256,9 @@ export default function ScreenshotPopupPage() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => void handleCopyText(block.translation, '已复制该段译文')}
-                    title="复制译文"
-                    aria-label="复制该段译文"
+                    onClick={() => void handleCopyText(block.translation, t('popup.copiedBlock'))}
+                    title={t('common.copyTranslation')}
+                    aria-label={t('popup.copyBlockAria')}
                     className="shrink-0 cursor-pointer rounded-full p-1 text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -265,7 +274,7 @@ export default function ScreenshotPopupPage() {
               {imageUrl && (
                 <img
                   src={imageUrl}
-                  alt="裁剪原图"
+                  alt={t('popup.cropImageAlt')}
                   draggable={false}
                   onLoad={(e) => {
                     const el = e.currentTarget;
@@ -284,7 +293,7 @@ export default function ScreenshotPopupPage() {
                   <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
                     <div className="flex items-center gap-1.5 rounded-full bg-zinc-900/82 px-3.5 py-1.5 text-[11px] font-medium text-white shadow-md backdrop-blur-md">
                       <Loader2 className="h-3 w-3 animate-spin text-zinc-200" />
-                      正在识别并翻译…
+                      {t('popup.scanning')}
                     </div>
                   </div>
                 </div>
@@ -313,8 +322,8 @@ export default function ScreenshotPopupPage() {
                       type="button"
                       onMouseEnter={() => setHoveredIdx(index)}
                       onMouseLeave={() => setHoveredIdx(null)}
-                      onClick={() => void handleCopyText(block.translation, '已复制该段译文')}
-                      title="点击复制该段译文"
+                      onClick={() => void handleCopyText(block.translation, t('popup.copiedBlock'))}
+                      title={t('popup.copyBlockTitle')}
                       className={`absolute cursor-pointer rounded-sm transition-all duration-150 ${
                         active
                           ? 'bg-zinc-900/8 ring-1 ring-zinc-900/45 dark:bg-white/10 dark:ring-white/60'

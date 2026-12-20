@@ -28,7 +28,115 @@ import android.widget.Toast
 import uniffi.snaptrans_ffi.FfiStreamCallback
 import uniffi.snaptrans_ffi.SnapTransClient
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
+
+/**
+ * 原生浮窗双语文案表（仅维护少量系统浮窗 UI 短语，与 App 共享设置同步）
+ */
+private data class PopupStrings(
+    val isZh: Boolean,
+    val preparing: String,
+    val pendingConfig: String,
+    val missingKeyHint: String,
+    val error: String,
+    val failed: String,
+    val openPopupFailed: (String) -> String,
+    val initCoreFailed: (String) -> String,
+    val executeFailed: (String) -> String,
+    val unknownError: String,
+    val translating: String,
+    val dictMode: String,
+    val sentenceMode: String,
+    val favorite: String,
+    val favorited: String,
+    val addedToFavorites: String,
+    val removedFromFavorites: String,
+    val actionFailed: (String) -> String,
+    val copied: String,
+    val copyTranslation: String,
+    val openSettings: String,
+    val languages: List<Pair<String, String>>,
+) {
+    companion object {
+        private val ZH = PopupStrings(
+            isZh = true,
+            preparing = "准备中",
+            pendingConfig = "待配置",
+            missingKeyHint = "请先打开 SnapTrans 主应用填写 Gemini 访问密钥，配置后即可随时划词秒译。",
+            error = "错误",
+            failed = "失败",
+            openPopupFailed = { "打开翻译浮窗失败：$it" },
+            initCoreFailed = { "初始化翻译核心失败：$it" },
+            executeFailed = { "翻译执行异常：$it" },
+            unknownError = "未知错误",
+            translating = "翻译中…",
+            dictMode = "词典",
+            sentenceMode = "句子",
+            favorite = "☆ 收藏",
+            favorited = "★ 已收藏",
+            addedToFavorites = "已加入生词本",
+            removedFromFavorites = "已移出生词本",
+            actionFailed = { "操作失败：$it" },
+            copied = "已复制译文",
+            copyTranslation = "复制译文",
+            openSettings = "打开 SnapTrans 设置",
+            languages = listOf(
+                "zh-CN" to "简体中文",
+                "en" to "英语",
+                "ja" to "日语",
+                "ko" to "韩语",
+                "fr" to "法语",
+                "de" to "德语",
+                "es" to "西班牙语",
+            ),
+        )
+
+        private val EN = PopupStrings(
+            isZh = false,
+            preparing = "Preparing",
+            pendingConfig = "Setup",
+            missingKeyHint = "Please open SnapTrans and add your Gemini API key first to enable instant selection translation.",
+            error = "Error",
+            failed = "Failed",
+            openPopupFailed = { "Failed to open translation popup: $it" },
+            initCoreFailed = { "Failed to initialize translation core: $it" },
+            executeFailed = { "Translation error: $it" },
+            unknownError = "Unknown error",
+            translating = "Translating…",
+            dictMode = "Dict",
+            sentenceMode = "Sentence",
+            favorite = "☆ Save",
+            favorited = "★ Saved",
+            addedToFavorites = "Added to favorites",
+            removedFromFavorites = "Removed from favorites",
+            actionFailed = { "Action failed: $it" },
+            copied = "Translation copied",
+            copyTranslation = "Copy",
+            openSettings = "Open SnapTrans Settings",
+            languages = listOf(
+                "zh-CN" to "Chinese (Simplified)",
+                "en" to "English",
+                "ja" to "Japanese",
+                "ko" to "Korean",
+                "fr" to "French",
+                "de" to "German",
+                "es" to "Spanish",
+            ),
+        )
+
+        fun resolve(pref: String?): PopupStrings {
+            return when (pref?.trim()) {
+                "zh-CN" -> ZH
+                "en" -> EN
+                else -> {
+                    val tag = Locale.getDefault().toLanguageTag().lowercase(Locale.ROOT)
+                    if (tag == "zh" || tag.startsWith("zh-") || tag.startsWith("zh_")) ZH else EN
+                }
+            }
+        }
+    }
+}
 
 /**
  * Android 系统选中文字与分享翻译入口（ACTION_PROCESS_TEXT / ACTION_SEND）
@@ -53,19 +161,12 @@ class ProcessTextActivity : Activity() {
     private lateinit var languageSpinner: Spinner
     private var targetLangCode = "zh-CN"
     private var isSpinnerReady = false
-
-    private val languageOptions = listOf(
-        "zh-CN" to "简体中文",
-        "en" to "英语",
-        "ja" to "日语",
-        "ko" to "韩语",
-        "fr" to "法语",
-        "de" to "德语",
-        "es" to "西班牙语"
-    )
+    private var hasApiKey = false
+    private var strings: PopupStrings = PopupStrings.resolve("system")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        strings = PopupStrings.resolve("system")
 
         try {
             val selected = extractIncomingText(intent)
@@ -83,10 +184,10 @@ class ProcessTextActivity : Activity() {
         } catch (t: Throwable) {
             val detail = formatErrorSummary(t)
             if (::resultView.isInitialized && ::statusBadge.isInitialized) {
-                statusBadge.text = "错误"
-                resultView.text = "打开翻译浮窗失败：$detail"
+                statusBadge.text = strings.error
+                resultView.text = strings.openPopupFailed(detail)
             } else {
-                Toast.makeText(this, "打开翻译浮窗失败：$detail", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, strings.openPopupFailed(detail), Toast.LENGTH_LONG).show()
                 finish()
             }
         }
@@ -107,14 +208,37 @@ class ProcessTextActivity : Activity() {
 
     /** 格式化异常类型为可读摘要，便于在浮窗内诊断底层加载或运行错误 */
     private fun formatErrorSummary(t: Throwable): String {
-        val msg = t.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+        val msg = t.message?.takeIf { it.isNotBlank() } ?: strings.unknownError
         return "${t::class.java.simpleName}: $msg"
+    }
+
+    /** 应用新语言并刷新浮窗所有可见文本与语言下拉适配器（暂停监听避免重复翻译） */
+    private fun applyPopupLanguage(pref: String) {
+        strings = PopupStrings.resolve(pref)
+        if (::openAppBtn.isInitialized) openAppBtn.text = strings.openSettings
+        if (::copyBtn.isInitialized) copyBtn.text = strings.copyTranslation
+        if (::favoriteBtn.isInitialized) {
+            favoriteBtn.text = if (isFavorite) strings.favorited else strings.favorite
+        }
+        if (::languageSpinner.isInitialized) {
+            isSpinnerReady = false
+            languageSpinner.adapter = ArrayAdapter(
+                this,
+                android.R.layout.simple_spinner_dropdown_item,
+                strings.languages.map { it.second }
+            )
+            val idx = strings.languages.indexOfFirst { it.first == targetLangCode }
+            if (idx >= 0) {
+                languageSpinner.setSelection(idx, false)
+            }
+            languageSpinner.post { isSpinnerReady = true }
+        }
     }
 
     /** 将顶部语言下拉框同步至目标语言，并在下次事件循环后开启用户交互监听 */
     private fun syncLanguageSpinner(langCode: String) {
         if (!::languageSpinner.isInitialized) return
-        val idx = languageOptions.indexOfFirst { it.first == langCode }
+        val idx = strings.languages.indexOfFirst { it.first == langCode }
         if (idx >= 0 && languageSpinner.selectedItemPosition != idx) {
             isSpinnerReady = false
             languageSpinner.setSelection(idx, false)
@@ -141,13 +265,17 @@ class ProcessTextActivity : Activity() {
                 val created = SnapTransClient(dbPath)
                 client = created
                 val settings = created.getSettings()
-                targetLangCode = settings.defaultTargetLang.ifBlank { "zh-CN" }
+                hasApiKey = settings.hasApiKey
+                targetLangCode = settings.defaultTargetLang.ifBlank {
+                    if (PopupStrings.resolve(settings.language).isZh) "zh-CN" else "en"
+                }
 
                 runOnUiThread {
+                    applyPopupLanguage(settings.language)
                     syncLanguageSpinner(targetLangCode)
                     if (!settings.hasApiKey) {
-                        statusBadge.text = "待配置"
-                        resultView.text = "请先打开 SnapTrans 主应用填写 Gemini 访问密钥，配置后即可随时划词秒译。"
+                        statusBadge.text = strings.pendingConfig
+                        resultView.text = strings.missingKeyHint
                         openAppBtn.visibility = View.VISIBLE
                         copyBtn.isEnabled = false
                     } else {
@@ -159,8 +287,8 @@ class ProcessTextActivity : Activity() {
                     if (::languageSpinner.isInitialized) {
                         languageSpinner.post { isSpinnerReady = true }
                     }
-                    statusBadge.text = "错误"
-                    resultView.text = "初始化翻译核心失败：${formatErrorSummary(t)}"
+                    statusBadge.text = strings.error
+                    resultView.text = strings.initCoreFailed(formatErrorSummary(t))
                 }
             }
         }
@@ -174,11 +302,11 @@ class ProcessTextActivity : Activity() {
         isFavorite = false
 
         runOnUiThread {
-            statusBadge.text = "翻译中…"
+            statusBadge.text = strings.translating
             resultView.text = ""
             copyBtn.isEnabled = false
             favoriteBtn.isEnabled = false
-            favoriteBtn.text = "☆ 收藏"
+            favoriteBtn.text = strings.favorite
             openAppBtn.visibility = View.GONE
         }
 
@@ -186,7 +314,7 @@ class ProcessTextActivity : Activity() {
         val callback = object : FfiStreamCallback {
             override fun onStarted(resolvedMode: String) {
                 runOnUiThread {
-                    statusBadge.text = if (resolvedMode == "word") "词典" else "句子"
+                    statusBadge.text = if (resolvedMode == "word") strings.dictMode else strings.sentenceMode
                 }
             }
 
@@ -210,9 +338,10 @@ class ProcessTextActivity : Activity() {
             override fun onError(message: String) {
                 errorReported = true
                 runOnUiThread {
-                    statusBadge.text = "失败"
+                    statusBadge.text = strings.failed
                     resultView.text = message
-                    if (message.contains("API Key") || message.contains("密钥")) {
+                    // 直接依据结构化密钥配置状态展示引导按钮，不再匹配错误字符串子串
+                    if (!hasApiKey) {
                         openAppBtn.visibility = View.VISIBLE
                     }
                 }
@@ -226,8 +355,8 @@ class ProcessTextActivity : Activity() {
                 // 若底层在触发 onError 前直接抛出 Error/Exception，则在浮窗内兜底展示可读错误
                 if (!errorReported) {
                     runOnUiThread {
-                        statusBadge.text = "失败"
-                        resultView.text = "翻译执行异常：${formatErrorSummary(t)}"
+                        statusBadge.text = strings.failed
+                        resultView.text = strings.executeFailed(formatErrorSummary(t))
                     }
                 }
             }
@@ -243,12 +372,16 @@ class ProcessTextActivity : Activity() {
                 val next = activeClient.toggleFavorite(id)
                 isFavorite = next
                 runOnUiThread {
-                    favoriteBtn.text = if (next) "★ 已收藏" else "☆ 收藏"
-                    Toast.makeText(this, if (next) "已加入生词本" else "已移出生词本", Toast.LENGTH_SHORT).show()
+                    favoriteBtn.text = if (next) strings.favorited else strings.favorite
+                    Toast.makeText(
+                        this,
+                        if (next) strings.addedToFavorites else strings.removedFromFavorites,
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             } catch (t: Throwable) {
                 runOnUiThread {
-                    Toast.makeText(this, "操作失败：${formatErrorSummary(t)}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, strings.actionFailed(formatErrorSummary(t)), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -260,7 +393,7 @@ class ProcessTextActivity : Activity() {
         if (text.isBlank()) return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("SnapTrans", text))
-        Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, strings.copied, Toast.LENGTH_SHORT).show()
     }
 
     /** 打开 SnapTrans 主应用引导配置密钥 */
@@ -311,7 +444,7 @@ class ProcessTextActivity : Activity() {
         }
 
         statusBadge = TextView(this).apply {
-            text = "准备中"
+            text = strings.preparing
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(accent)
             setPadding(dp(8), dp(2), dp(8), dp(2))
@@ -325,12 +458,12 @@ class ProcessTextActivity : Activity() {
             adapter = ArrayAdapter(
                 this@ProcessTextActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                languageOptions.map { it.second }
+                strings.languages.map { it.second }
             )
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     if (!isSpinnerReady) return
-                    val chosen = languageOptions[position].first
+                    val chosen = strings.languages[position].first
                     if (chosen != targetLangCode) {
                         targetLangCode = chosen
                         startStreamingTranslation(chosen)
@@ -384,7 +517,7 @@ class ProcessTextActivity : Activity() {
 
         // 引导去主应用设置按钮（仅未配置密钥时显示）
         openAppBtn = Button(this).apply {
-            text = "打开 SnapTrans 设置"
+            text = strings.openSettings
             visibility = View.GONE
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
@@ -400,7 +533,7 @@ class ProcessTextActivity : Activity() {
             gravity = Gravity.END
         }
         favoriteBtn = Button(this).apply {
-            text = "☆ 收藏"
+            text = strings.favorite
             isEnabled = false
             isAllCaps = false
             setTextColor(textPrimary)
@@ -411,7 +544,7 @@ class ProcessTextActivity : Activity() {
             setOnClickListener { toggleFavorite() }
         }
         copyBtn = Button(this).apply {
-            text = "复制译文"
+            text = strings.copyTranslation
             isEnabled = false
             isAllCaps = false
             setTextColor(Color.WHITE)

@@ -13,9 +13,10 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 #[cfg(any(target_os = "android", test))]
 use sha2::{Digest, Sha256};
+use snaptrans_core::AppLocale;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::AppState;
+use crate::{i18n, AppState};
 
 /// 桌面端与 Android 更新清单静态地址（走 GitHub Release 资产下载，避免 REST API 限流）
 #[cfg(target_os = "android")]
@@ -164,15 +165,26 @@ impl UpdaterManager {
 }
 
 /// 去掉版本号前导 `v` / `V` 后解析为 SemVer
-fn parse_semver(raw: &str) -> Result<Version, String> {
+fn parse_semver(raw: &str, locale: AppLocale) -> Result<Version, String> {
     let normalized = raw.trim().trim_start_matches(['v', 'V']);
-    Version::parse(normalized).map_err(|err| format!("版本号格式无效「{raw}」：{err}"))
+    Version::parse(normalized)
+        .map_err(|err| i18n::invalid_version_format(locale, raw, &err.to_string()))
 }
 
 /// 比较候选版本是否严格高于当前版本
 #[cfg(any(target_os = "android", test))]
 pub fn is_newer_version(current: &str, candidate: &str) -> Result<bool, String> {
-    Ok(parse_semver(candidate)? > parse_semver(current)?)
+    is_newer_version_localized(current, candidate, AppLocale::ZhCn)
+}
+
+/// 按指定语言比较候选版本是否严格高于当前版本
+#[cfg(any(target_os = "android", test))]
+pub fn is_newer_version_localized(
+    current: &str,
+    candidate: &str,
+    locale: AppLocale,
+) -> Result<bool, String> {
+    Ok(parse_semver(candidate, locale)? > parse_semver(current, locale)?)
 }
 
 /// 判定本次发现的新版本是否因用户已忽略而跳过提醒
@@ -184,7 +196,10 @@ pub fn should_skip_ignored(manual: bool, candidate: &str, ignored: &str) -> bool
     if trimmed_ignored.is_empty() {
         return false;
     }
-    match (parse_semver(candidate), parse_semver(trimmed_ignored)) {
+    match (
+        parse_semver(candidate, AppLocale::ZhCn),
+        parse_semver(trimmed_ignored, AppLocale::ZhCn),
+    ) {
         (Ok(c), Ok(i)) => c <= i,
         _ => candidate.trim().trim_start_matches(['v', 'V'])
             == trimmed_ignored.trim_start_matches(['v', 'V']),
@@ -194,15 +209,24 @@ pub fn should_skip_ignored(manual: bool, candidate: &str, ignored: &str) -> bool
 /// 解析并校验 Android 静态更新清单 JSON
 #[cfg(any(target_os = "android", test))]
 pub fn parse_android_manifest(raw: &str) -> Result<AndroidUpdateManifest, String> {
-    let manifest: AndroidUpdateManifest =
-        serde_json::from_str(raw).map_err(|err| format!("解析更新清单失败：{err}"))?;
-    let _ = parse_semver(&manifest.version)?;
+    parse_android_manifest_localized(raw, AppLocale::ZhCn)
+}
+
+/// 按指定语言解析并校验 Android 静态更新清单 JSON
+#[cfg(any(target_os = "android", test))]
+pub fn parse_android_manifest_localized(
+    raw: &str,
+    locale: AppLocale,
+) -> Result<AndroidUpdateManifest, String> {
+    let manifest: AndroidUpdateManifest = serde_json::from_str(raw)
+        .map_err(|err| i18n::manifest_parse_failed(locale, &err.to_string()))?;
+    let _ = parse_semver(&manifest.version, locale)?;
     if !manifest.url.starts_with("https://") {
-        return Err("更新包地址必须使用 HTTPS".to_string());
+        return Err(i18n::manifest_url_https_required(locale).to_string());
     }
     let hash = manifest.sha256.trim();
     if hash.len() != 64 || !hash.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        return Err("更新清单中的校验摘要格式无效".to_string());
+        return Err(i18n::manifest_checksum_invalid(locale).to_string());
     }
     Ok(AndroidUpdateManifest {
         version: manifest.version.trim().trim_start_matches(['v', 'V']).to_string(),
@@ -216,15 +240,26 @@ pub fn parse_android_manifest(raw: &str) -> Result<AndroidUpdateManifest, String
 /// 校验本地文件 SHA-256 摘要；校验失败时立即删除文件防止误安装损坏包
 #[cfg(any(target_os = "android", test))]
 pub fn verify_file_sha256(path: &Path, expected_hex: &str) -> Result<(), String> {
+    verify_file_sha256_localized(path, expected_hex, AppLocale::ZhCn)
+}
+
+/// 按指定语言校验本地文件 SHA-256 摘要；校验失败时立即删除文件防止误安装损坏包
+#[cfg(any(target_os = "android", test))]
+pub fn verify_file_sha256_localized(
+    path: &Path,
+    expected_hex: &str,
+    locale: AppLocale,
+) -> Result<(), String> {
     let expected = expected_hex.trim().to_ascii_lowercase();
-    let mut file = File::open(path).map_err(|err| format!("读取安装包失败：{err}"))?;
+    let mut file = File::open(path)
+        .map_err(|err| i18n::read_installer_failed(locale, &err.to_string()))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
 
     loop {
         let count = file
             .read(&mut buffer)
-            .map_err(|err| format!("校验安装包失败：{err}"))?;
+            .map_err(|err| i18n::verify_installer_failed(locale, &err.to_string()))?;
         if count == 0 {
             break;
         }
@@ -235,7 +270,7 @@ pub fn verify_file_sha256(path: &Path, expected_hex: &str) -> Result<(), String>
     let actual = hex::encode(hasher.finalize());
     if actual != expected {
         let _ = fs::remove_file(path);
-        return Err("安装包完整性校验失败，已清理损坏文件，请重试下载".to_string());
+        return Err(i18n::installer_integrity_failed(locale).to_string());
     }
     Ok(())
 }
@@ -278,14 +313,15 @@ fn should_auto_check(app: &AppHandle) -> bool {
         .unwrap_or(true)
 }
 
-/// 执行一次更新检查（自动检查失败静默处理，手动检查返回明确中文错误）
+/// 执行一次更新检查（自动检查失败静默处理，手动检查按当前界面语言返回错误）
 pub async fn check_for_update_inner(
     app: &AppHandle,
     manual: bool,
 ) -> Result<UpdateStateSnapshot, String> {
+    let locale = crate::current_locale(app);
     let state = app
         .try_state::<AppState>()
-        .ok_or_else(|| "应用状态尚未初始化".to_string())?;
+        .ok_or_else(|| i18n::app_state_uninitialized(locale).to_string())?;
 
     let current_snapshot = state.updater.get_snapshot();
     if matches!(
@@ -310,10 +346,11 @@ pub async fn check_for_update_inner(
     });
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let check_result = check_desktop_update(app, &state, &ignored_version, manual).await;
+    let check_result = check_desktop_update(app, &state, &ignored_version, manual, locale).await;
 
     #[cfg(target_os = "android")]
-    let check_result = check_android_update(app, &state, &current_version, &ignored_version, manual).await;
+    let check_result =
+        check_android_update(app, &state, &current_version, &ignored_version, manual, locale).await;
 
     #[cfg(target_os = "ios")]
     let check_result: Result<Option<String>, String> = Ok(None);
@@ -379,16 +416,17 @@ async fn check_desktop_update(
     state: &AppState,
     ignored_version: &str,
     manual: bool,
+    locale: AppLocale,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_updater::UpdaterExt;
 
     let updater = app
         .updater()
-        .map_err(|err| format!("初始化更新组件失败：{err}"))?;
+        .map_err(|err| i18n::updater_init_failed(locale, &err.to_string()))?;
     let maybe_update = updater
         .check()
         .await
-        .map_err(|err| format!("检查更新失败，请检查网络连接后重试：{err}"))?;
+        .map_err(|err| i18n::updater_check_failed(locale, &err.to_string()))?;
 
     let Some(update) = maybe_update else {
         let mut slot = state.updater.pending_desktop_update.lock().await;
@@ -432,25 +470,26 @@ async fn check_android_update(
     current_version: &str,
     ignored_version: &str,
     manual: bool,
+    locale: AppLocale,
 ) -> Result<Option<String>, String> {
     let response = state
         .http_client
         .get(ANDROID_MANIFEST_URL)
         .send()
         .await
-        .map_err(|err| format!("检查更新失败，请检查网络连接后重试：{err}"))?;
+        .map_err(|err| i18n::updater_check_failed(locale, &err.to_string()))?;
 
     if !response.status().is_success() {
-        return Err(format!("获取更新信息失败（状态码 {}）", response.status().as_u16()));
+        return Err(i18n::updater_fetch_status(locale, response.status().as_u16()));
     }
 
     let body = response
         .text()
         .await
-        .map_err(|err| format!("读取更新信息失败：{err}"))?;
-    let manifest = parse_android_manifest(&body)?;
+        .map_err(|err| i18n::updater_read_info_failed(locale, &err.to_string()))?;
+    let manifest = parse_android_manifest_localized(&body, locale)?;
 
-    if !is_newer_version(current_version, &manifest.version)? {
+    if !is_newer_version_localized(current_version, &manifest.version, locale)? {
         let mut slot = state.updater.pending_android_manifest.lock().await;
         *slot = None;
         return Ok(None);
@@ -492,9 +531,10 @@ async fn check_android_update(
 
 /// 下载并执行安装（桌面端验签后安全退出重启，Android 端校验 SHA-256 后拉起系统安装器）
 pub async fn download_and_install_inner(app: &AppHandle) -> Result<(), String> {
+    let locale = crate::current_locale(app);
     let state = app
         .try_state::<AppState>()
-        .ok_or_else(|| "应用状态尚未初始化".to_string())?;
+        .ok_or_else(|| i18n::app_state_uninitialized(locale).to_string())?;
 
     let current = state.updater.get_snapshot();
     if matches!(current.status, UpdateStatus::Downloading | UpdateStatus::Installing) {
@@ -503,22 +543,26 @@ pub async fn download_and_install_inner(app: &AppHandle) -> Result<(), String> {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        return download_and_install_desktop(app, &state).await;
+        return download_and_install_desktop(app, &state, locale).await;
     }
 
     #[cfg(target_os = "android")]
     {
-        return download_and_install_android(app, &state).await;
+        return download_and_install_android(app, &state, locale).await;
     }
 
     #[cfg(target_os = "ios")]
     {
-        Err("iOS 端请通过应用商店更新".to_string())
+        Err(i18n::updater_ios_store_hint(locale).to_string())
     }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn download_and_install_desktop(app: &AppHandle, state: &AppState) -> Result<(), String> {
+async fn download_and_install_desktop(
+    app: &AppHandle,
+    state: &AppState,
+    locale: AppLocale,
+) -> Result<(), String> {
     let update = {
         let mut slot = state.updater.pending_desktop_update.lock().await;
         slot.take()
@@ -530,7 +574,7 @@ async fn download_and_install_desktop(app: &AppHandle, state: &AppState) -> Resu
             let _ = check_for_update_inner(app, true).await?;
             let mut slot = state.updater.pending_desktop_update.lock().await;
             slot.take()
-                .ok_or_else(|| "当前没有可安装的新版本".to_string())?
+                .ok_or_else(|| i18n::updater_no_installable(locale).to_string())?
         }
     };
 
@@ -589,9 +633,10 @@ async fn download_and_install_desktop(app: &AppHandle, state: &AppState) -> Resu
                     app,
                     &settings.shortcut_screenshot,
                     &settings.shortcut_toggle_main,
+                    locale,
                 );
             }
-            let message = format!("更新失败，请稍后重试：{err}");
+            let message = i18n::updater_failed(locale, &err.to_string());
             state.updater.update_snapshot(app, |s| {
                 s.status = UpdateStatus::Error;
                 s.error_message = Some(message.clone());
@@ -602,7 +647,11 @@ async fn download_and_install_desktop(app: &AppHandle, state: &AppState) -> Resu
 }
 
 #[cfg(target_os = "android")]
-async fn download_and_install_android(app: &AppHandle, state: &AppState) -> Result<(), String> {
+async fn download_and_install_android(
+    app: &AppHandle,
+    state: &AppState,
+    locale: AppLocale,
+) -> Result<(), String> {
     use futures_util::StreamExt;
     use std::io::Write;
     use tauri_plugin_apk_installer::ApkInstallerExt;
@@ -635,14 +684,15 @@ async fn download_and_install_android(app: &AppHandle, state: &AppState) -> Resu
         let slot = state.updater.pending_android_manifest.lock().await;
         slot.clone()
     }
-    .ok_or_else(|| "当前没有可安装的新版本，请先检查更新".to_string())?;
+    .ok_or_else(|| i18n::updater_no_installable_android(locale).to_string())?;
 
     let cache_dir = app
         .path()
         .app_cache_dir()
-        .map_err(|err| format!("获取缓存目录失败：{err}"))?
+        .map_err(|err| i18n::updater_cache_dir_failed(locale, &err.to_string()))?
         .join("updates");
-    fs::create_dir_all(&cache_dir).map_err(|err| format!("创建更新目录失败：{err}"))?;
+    fs::create_dir_all(&cache_dir)
+        .map_err(|err| i18n::updater_create_dir_failed(locale, &err.to_string()))?;
 
     let apk_path = cache_dir.join(format!("SnapTrans-{}.apk", manifest.version));
     let _ = fs::remove_file(&apk_path);
@@ -658,7 +708,7 @@ async fn download_and_install_android(app: &AppHandle, state: &AppState) -> Resu
     let response = match state.http_client.get(&manifest.url).send().await {
         Ok(resp) if resp.status().is_success() => resp,
         Ok(resp) => {
-            let message = format!("下载安装包失败（状态码 {}）", resp.status().as_u16());
+            let message = i18n::updater_download_status(locale, resp.status().as_u16());
             state.updater.update_snapshot(app, |s| {
                 s.status = UpdateStatus::Error;
                 s.error_message = Some(message.clone());
@@ -666,7 +716,7 @@ async fn download_and_install_android(app: &AppHandle, state: &AppState) -> Resu
             return Err(message);
         }
         Err(err) => {
-            let message = format!("下载安装包失败，请检查网络连接：{err}");
+            let message = i18n::updater_download_network(locale, &err.to_string());
             state.updater.update_snapshot(app, |s| {
                 s.status = UpdateStatus::Error;
                 s.error_message = Some(message.clone());
@@ -676,7 +726,8 @@ async fn download_and_install_android(app: &AppHandle, state: &AppState) -> Resu
     };
 
     let total_bytes = response.content_length();
-    let mut file = File::create(&apk_path).map_err(|err| format!("创建安装包文件失败：{err}"))?;
+    let mut file = File::create(&apk_path)
+        .map_err(|err| i18n::updater_create_file_failed(locale, &err.to_string()))?;
     let mut stream = response.bytes_stream();
     let mut downloaded: u64 = 0;
     let mut last_emit = Instant::now();
@@ -686,7 +737,7 @@ async fn download_and_install_android(app: &AppHandle, state: &AppState) -> Resu
             Ok(bytes) => bytes,
             Err(err) => {
                 let _ = fs::remove_file(&apk_path);
-                let message = format!("下载中断，请重试：{err}");
+                let message = i18n::updater_download_interrupted(locale, &err.to_string());
                 state.updater.update_snapshot(app, |s| {
                     s.status = UpdateStatus::Error;
                     s.error_message = Some(message.clone());
@@ -697,7 +748,7 @@ async fn download_and_install_android(app: &AppHandle, state: &AppState) -> Resu
 
         if let Err(err) = file.write_all(&chunk) {
             let _ = fs::remove_file(&apk_path);
-            let message = format!("保存安装包失败：{err}");
+            let message = i18n::updater_save_file_failed(locale, &err.to_string());
             state.updater.update_snapshot(app, |s| {
                 s.status = UpdateStatus::Error;
                 s.error_message = Some(message.clone());
@@ -725,7 +776,7 @@ async fn download_and_install_android(app: &AppHandle, state: &AppState) -> Resu
         s.total_bytes = total_bytes.or(Some(downloaded));
     });
 
-    if let Err(err) = verify_file_sha256(&apk_path, &manifest.sha256) {
+    if let Err(err) = verify_file_sha256_localized(&apk_path, &manifest.sha256, locale) {
         state.updater.update_snapshot(app, |s| {
             s.status = UpdateStatus::Error;
             s.error_message = Some(err.clone());
@@ -770,16 +821,20 @@ pub async fn ignore_version_inner(
     app: &AppHandle,
     version: String,
 ) -> Result<UpdateStateSnapshot, String> {
+    let locale = crate::current_locale(app);
     let state = app
         .try_state::<AppState>()
-        .ok_or_else(|| "应用状态尚未初始化".to_string())?;
+        .ok_or_else(|| i18n::app_state_uninitialized(locale).to_string())?;
 
-    let mut settings = state.storage.get_settings().map_err(|e| e.to_string())?;
+    let mut settings = state
+        .storage
+        .get_settings()
+        .map_err(|e| e.localized(locale))?;
     settings.ignored_update_version = version.trim().trim_start_matches(['v', 'V']).to_string();
     state
         .storage
         .save_settings(&settings)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.localized(locale))?;
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {

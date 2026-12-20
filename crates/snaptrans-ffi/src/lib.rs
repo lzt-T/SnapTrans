@@ -3,8 +3,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use snaptrans_core::i18n::messages;
 use snaptrans_core::{
-    resolve_translate_mode, GeminiTranslator, Storage, TranslateMode,
+    resolve_translate_mode, AppLocale, GeminiTranslator, Storage, TranslateMode,
 };
 use thiserror::Error;
 
@@ -31,6 +32,8 @@ pub struct FfiSettings {
     pub has_api_key: bool,
     pub default_target_lang: String,
     pub gemini_model: String,
+    /// 界面语言偏好（`"system"` / `"zh-CN"` / `"en"`）
+    pub language: String,
 }
 
 /// 单次划词翻译完成后的返回结果
@@ -67,24 +70,25 @@ impl SnapTransClient {
     /// 打开与主 App 共享的 SQLite 数据库路径并初始化异步运行时
     #[uniffi::constructor]
     pub fn new(db_path: String) -> Result<Arc<Self>, FfiError> {
+        let locale = AppLocale::detect_system();
         let path = Path::new(&db_path);
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 fs::create_dir_all(parent)
-                    .map_err(|e| FfiError::from_msg(format!("创建数据库目录失败：{e}")))?;
+                    .map_err(|e| FfiError::from_msg(messages::ffi_create_db_dir_failed(locale, &e.to_string())))?;
             }
         }
 
-        let storage = Storage::open(path).map_err(|e| FfiError::from_msg(e.to_string()))?;
+        let storage = Storage::open(path).map_err(|e| FfiError::from_msg(e.localized(locale)))?;
         let http_client = reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
             .build()
-            .map_err(|e| FfiError::from_msg(format!("初始化 HTTP 客户端失败：{e}")))?;
+            .map_err(|e| FfiError::from_msg(messages::ffi_init_http_failed(locale, &e.to_string())))?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
-            .map_err(|e| FfiError::from_msg(format!("初始化异步运行时失败：{e}")))?;
+            .map_err(|e| FfiError::from_msg(messages::ffi_init_runtime_failed(locale, &e.to_string())))?;
 
         Ok(Arc::new(Self {
             storage,
@@ -93,16 +97,17 @@ impl SnapTransClient {
         }))
     }
 
-    /// 读取共享设置快照（是否已配置密钥、默认目标语言与模型）
+    /// 读取共享设置快照（是否已配置密钥、默认目标语言、模型与界面语言）
     pub fn get_settings(&self) -> Result<FfiSettings, FfiError> {
         let settings = self
             .storage
             .get_settings()
-            .map_err(|e| FfiError::from_msg(e.to_string()))?;
+            .map_err(|e| FfiError::from_msg(e.localized(AppLocale::detect_system())))?;
         Ok(FfiSettings {
             has_api_key: !settings.gemini_api_key.trim().is_empty(),
             default_target_lang: settings.default_target_lang,
             gemini_model: settings.gemini_model,
+            language: settings.language,
         })
     }
 
@@ -120,22 +125,24 @@ impl SnapTransClient {
         target_lang: Option<String>,
         callback: Box<dyn FfiStreamCallback>,
     ) -> Result<FfiTranslateResult, FfiError> {
+        let system_locale = AppLocale::detect_system();
+        let settings = self.storage.get_settings().map_err(|e| {
+            let msg = e.localized(system_locale);
+            callback.on_error(msg.clone());
+            FfiError::from_msg(msg)
+        })?;
+        let locale = AppLocale::resolve(&settings.language);
+
         let trimmed = text.trim();
         if trimmed.is_empty() {
-            let msg = "未检测到可翻译的选中文本".to_string();
+            let msg = messages::ffi_empty_selection(locale).to_string();
             callback.on_error(msg.clone());
             return Err(FfiError::from_msg(msg));
         }
 
-        let settings = self.storage.get_settings().map_err(|e| {
-            let msg = e.to_string();
-            callback.on_error(msg.clone());
-            FfiError::from_msg(msg)
-        })?;
-
         let api_key = settings.gemini_api_key.trim().to_string();
         if api_key.is_empty() {
-            let msg = "请先在 SnapTrans 主应用中填写 Gemini API Key".to_string();
+            let msg = messages::missing_api_key_main_app(locale).to_string();
             callback.on_error(msg.clone());
             return Err(FfiError::from_msg(msg));
         }
@@ -158,6 +165,7 @@ impl SnapTransClient {
             "auto",
             &resolved_target,
             resolved_mode,
+            locale,
             |delta| callback.on_delta(delta),
         ));
 
@@ -174,7 +182,7 @@ impl SnapTransClient {
                         &model,
                     )
                     .map_err(|e| {
-                        let msg = e.to_string();
+                        let msg = e.localized(locale);
                         callback.on_error(msg.clone());
                         FfiError::from_msg(msg)
                     })?;
@@ -187,7 +195,7 @@ impl SnapTransClient {
                 })
             }
             Err(err) => {
-                let msg = err.to_string();
+                let msg = err.localized(locale);
                 callback.on_error(msg.clone());
                 Err(FfiError::from_msg(msg))
             }
@@ -196,9 +204,14 @@ impl SnapTransClient {
 
     /// 切换指定历史记录在生词本中的收藏状态
     pub fn toggle_favorite(&self, history_id: i64) -> Result<bool, FfiError> {
+        let locale = self
+            .storage
+            .get_settings()
+            .map(|s| AppLocale::resolve(&s.language))
+            .unwrap_or_else(|_| AppLocale::detect_system());
         self.storage
             .toggle_favorite(history_id)
-            .map_err(|e| FfiError::from_msg(e.to_string()))
+            .map_err(|e| FfiError::from_msg(e.localized(locale)))
     }
 }
 
@@ -228,7 +241,7 @@ mod tests {
 
         let settings = client.get_settings().unwrap();
         assert!(!settings.has_api_key);
-        assert_eq!(settings.default_target_lang, "zh-CN");
+        assert_eq!(settings.language, "system");
 
         assert_eq!(client.detect_mode("serendipity".to_string()), "word");
         assert_eq!(
@@ -236,16 +249,35 @@ mod tests {
             "sentence"
         );
 
-        let errors = Arc::new(Mutex::new(Vec::new()));
-        let cb = Box::new(RecordingCallback {
-            errors: errors.clone(),
+        let storage = Storage::open(&db_path).unwrap();
+        let mut s = storage.get_settings().unwrap();
+        s.language = "en".to_string();
+        storage.save_settings(&s).unwrap();
+        assert_eq!(client.get_settings().unwrap().language, "en");
+
+        let errors_en = Arc::new(Mutex::new(Vec::new()));
+        let cb_en = Box::new(RecordingCallback {
+            errors: errors_en.clone(),
         });
-        let err = client.translate_selection("hello".to_string(), None, cb);
-        assert!(err.is_err());
-        assert_eq!(errors.lock().unwrap().len(), 1);
+        assert!(client.translate_selection("hello".to_string(), None, cb_en).is_err());
+        assert_eq!(
+            errors_en.lock().unwrap().as_slice(),
+            &[messages::missing_api_key_main_app(AppLocale::En).to_string()]
+        );
+
+        s.language = "zh-CN".to_string();
+        storage.save_settings(&s).unwrap();
+        let errors_zh = Arc::new(Mutex::new(Vec::new()));
+        let cb_zh = Box::new(RecordingCallback {
+            errors: errors_zh.clone(),
+        });
+        assert!(client.translate_selection("hello".to_string(), None, cb_zh).is_err());
+        assert_eq!(
+            errors_zh.lock().unwrap().as_slice(),
+            &[messages::missing_api_key_main_app(AppLocale::ZhCn).to_string()]
+        );
 
         // 模拟主 App 已写入一条记录，验证 FFI 侧可直接切换生词本收藏状态
-        let storage = Storage::open(&db_path).unwrap();
         let id = storage
             .insert_history(
                 "serendipity",

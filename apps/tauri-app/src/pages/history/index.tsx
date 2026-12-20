@@ -1,6 +1,8 @@
 import { Copy, Download, Loader2, Search, Star, Trash2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { LANGUAGE_LABEL_MAP, MODE_LABEL_MAP } from '@/constants/languages';
+import { getLanguageLabel, getModeLabel } from '@/constants/languages';
+import { getCurrentLocale } from '@/i18n';
 import { useHistory, type HistoryModeFilter } from '@/pages/history/useHistory';
 import type { HistoryRecord } from '@/types/translate';
 
@@ -9,20 +11,14 @@ interface HistoryPageProps {
   onRestore: (record: HistoryRecord) => void;
 }
 
-/** 记录类型筛选选项 */
-const MODE_FILTER_OPTIONS: Array<{ value: HistoryModeFilter; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'word', label: '词典' },
-  { value: 'sentence', label: '句子' },
-  { value: 'screenshot', label: '截图' },
-  { value: 'voice', label: '语音' },
-];
+/** 记录类型筛选顺序 */
+const MODE_FILTER_CODES: HistoryModeFilter[] = ['all', 'word', 'sentence', 'screenshot', 'voice'];
 
-/** 格式化 ISO 时间戳为简洁中文相对/短时间文本 */
+/** 格式化 ISO 时间戳为按当前界面语言展示的短时间文本 */
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString('zh-CN', {
+  return date.toLocaleString(getCurrentLocale(), {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -32,6 +28,7 @@ function formatTime(iso: string): string {
 
 /** 历史记录与收藏页面：一体化墨白容器内的细线紧凑列表流 */
 export default function HistoryPage({ onRestore }: HistoryPageProps) {
+  const { t } = useTranslation();
   const {
     records,
     totalLoaded,
@@ -57,7 +54,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div
               role="tablist"
-              aria-label="记录筛选"
+              aria-label={t('history.filterAria')}
               className="flex items-center gap-0.5 rounded-full bg-[var(--color-surface-muted)] p-0.5"
             >
               <button
@@ -71,25 +68,20 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                     : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink)]'
                 }`}
               >
-                全部记录
+                {t('history.allRecords')}
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={onlyFavorites}
                 onClick={() => setOnlyFavorites(true)}
-                className={`flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1 text-xs font-medium transition-all duration-150 ${
+                className={`cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition-all duration-150 ${
                   onlyFavorites
                     ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-xs'
                     : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink)]'
                 }`}
               >
-                <span>收藏</span>
-                {onlyFavorites && records.length > 0 && (
-                  <span className="text-[11px] text-[var(--color-ink-muted)] tabular-nums">
-                    {records.length}
-                  </span>
-                )}
+                {t('history.favorites')}
               </button>
             </div>
 
@@ -100,14 +92,14 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                   type="text"
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="搜索原文或译文…"
+                  placeholder={t('history.searchPlaceholder')}
                   className="w-full rounded-full border border-[var(--color-border)] bg-[var(--color-surface-subtle)] py-1.5 pl-8 pr-8 text-xs text-[var(--color-ink)] outline-none transition-colors placeholder:text-[var(--color-ink-muted)] focus:border-[var(--color-border-strong)] focus:bg-[var(--color-surface)]"
                 />
                 {keyword && (
                   <button
                     type="button"
                     onClick={() => setKeyword('')}
-                    aria-label="清空搜索"
+                    aria-label={t('history.clearSearchAria')}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -121,10 +113,10 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                   variant="outline"
                   size="xs"
                   onClick={() => handleExportFavorites('md')}
-                  title="导出为 Markdown（提示中可同时导出 CSV）"
+                  title={t('history.exportTitle')}
                 >
                   <Download className="h-3.5 w-3.5" />
-                  导出
+                  {t('common.export')}
                 </Button>
               )}
 
@@ -132,34 +124,47 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                 <button
                   type="button"
                   onClick={() => void handleClearUnstarred()}
-                  title="清空未收藏的历史记录"
+                  title={t('history.clearUnstarredTitle')}
                   className="shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
                 >
-                  清空
+                  {t('common.clear')}
                 </button>
               )}
             </div>
           </div>
 
-          {/* 轻量类型筛选行 */}
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="类型筛选">
-            {MODE_FILTER_OPTIONS.map((opt) => {
-              const active = modeFilter === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setModeFilter(opt.value)}
-                  className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ${
-                    active
-                      ? 'bg-[var(--color-surface-muted)] text-[var(--color-ink)]'
-                      : 'text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-ink)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+          {/* 轻量类型筛选行与右侧静态条目计数 */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className="flex flex-wrap items-center gap-1"
+              role="group"
+              aria-label={t('history.modeFilterAria')}
+            >
+              {MODE_FILTER_CODES.map((value) => {
+                const active = modeFilter === value;
+                const label = value === 'all' ? t('common.all') : getModeLabel(value);
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setModeFilter(value)}
+                    className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ${
+                      active
+                        ? 'bg-[var(--color-surface-muted)] text-[var(--color-ink)]'
+                        : 'text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-ink)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {!isLoading && (
+              <span className="text-[11px] text-[var(--color-ink-muted)] tabular-nums">
+                {t('history.totalCount', { count: records.length })}
+              </span>
+            )}
           </div>
         </div>
 
@@ -168,29 +173,27 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
           {isLoading ? (
             <div className="flex h-48 items-center justify-center gap-2 text-sm text-[var(--color-ink-muted)]">
               <Loader2 className="h-4 w-4 animate-spin" />
-              正在读取…
+              {t('history.loading')}
             </div>
           ) : records.length === 0 ? (
             <div className="flex h-56 flex-col items-center justify-center gap-1.5 px-4 text-center">
               <p className="text-sm font-medium text-[var(--color-ink)]">
                 {modeFilter !== 'all'
-                  ? '该分类下暂无记录'
+                  ? t('history.emptyFiltered')
                   : onlyFavorites
-                    ? '还没有收藏任何内容'
-                    : '暂无翻译记录'}
+                    ? t('history.emptyFavorites')
+                    : t('history.emptyAll')}
               </p>
               <p className="text-xs text-[var(--color-ink-muted)]">
-                {onlyFavorites
-                  ? '在翻译、语音或截图结果右上角点亮星标即可收藏'
-                  : '开始翻译后，这里会自动保存历史记录'}
+                {onlyFavorites ? t('history.emptyFavoritesHint') : t('history.emptyAllHint')}
               </p>
             </div>
           ) : (
             <div className="divide-y divide-[var(--color-border)]">
               {records.map((item) => {
-                const sourceLabel = LANGUAGE_LABEL_MAP[item.sourceLang] ?? item.sourceLang;
-                const targetLabel = LANGUAGE_LABEL_MAP[item.targetLang] ?? item.targetLang;
-                const modeLabel = MODE_LABEL_MAP[item.mode] ?? '句子';
+                const sourceLabel = getLanguageLabel(item.sourceLang);
+                const targetLabel = getLanguageLabel(item.targetLang);
+                const modeLabel = getModeLabel(item.mode);
 
                 return (
                   <article
@@ -224,8 +227,8 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                       <button
                         type="button"
                         onClick={() => void handleCopy(item.translatedText)}
-                        aria-label="复制译文"
-                        title="复制译文"
+                        aria-label={t('common.copyTranslation')}
+                        title={t('common.copyTranslation')}
                         className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
                       >
                         <Copy className="h-3.5 w-3.5" />
@@ -233,8 +236,8 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                       <button
                         type="button"
                         onClick={() => void handleDelete(item.id)}
-                        aria-label="删除记录"
-                        title="删除记录"
+                        aria-label={t('history.deleteRecord')}
+                        title={t('history.deleteRecord')}
                         className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -242,8 +245,8 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                       <button
                         type="button"
                         onClick={() => void handleToggleFavorite(item.id)}
-                        aria-label={item.isFavorite ? '取消收藏' : '加入收藏'}
-                        title={item.isFavorite ? '取消收藏' : '加入收藏'}
+                        aria-label={item.isFavorite ? t('common.unfavorite') : t('common.favorite')}
+                        title={item.isFavorite ? t('common.unfavorite') : t('common.favorite')}
                         className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ${
                           item.isFavorite
                             ? 'text-[var(--color-star)] hover:bg-[var(--color-star-bg)]'

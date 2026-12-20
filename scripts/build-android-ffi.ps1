@@ -63,12 +63,22 @@ if (Test-Path $GenAndroidMain) {
     $JniDir = Join-Path $GenAndroidMain "jniLibs\arm64-v8a"
     $JavaDir = Join-Path $GenAndroidMain "java"
     $ResDir = Join-Path $GenAndroidMain "res\values"
-    New-Item -ItemType Directory -Force -Path $JniDir, $JavaDir, $ResDir | Out-Null
+    $ResZhDir = Join-Path $GenAndroidMain "res\values-zh"
+    New-Item -ItemType Directory -Force -Path $JniDir, $JavaDir, $ResDir, $ResZhDir | Out-Null
 
     Copy-Item -Force $SoPath (Join-Path $JniDir "libsnaptrans_ffi.so")
     Copy-Item -Recurse -Force (Join-Path $KotlinOut "*") $JavaDir
     Copy-Item -Recurse -Force (Join-Path $RepoRoot "apps\tauri-app\mobile\android\src\main\java\*") $JavaDir
     Copy-Item -Force (Join-Path $RepoRoot "apps\tauri-app\mobile\android\src\main\res\values\styles.xml") (Join-Path $ResDir "styles-snaptrans-popup.xml")
+
+    $StringsEnSrc = Join-Path $RepoRoot "apps\tauri-app\mobile\android\src\main\res\values\strings.xml"
+    if (Test-Path $StringsEnSrc) {
+        Copy-Item -Force $StringsEnSrc (Join-Path $ResDir "strings-snaptrans.xml")
+    }
+    $StringsZhSrc = Join-Path $RepoRoot "apps\tauri-app\mobile\android\src\main\res\values-zh\strings.xml"
+    if (Test-Path $StringsZhSrc) {
+        Copy-Item -Force $StringsZhSrc (Join-Path $ResZhDir "strings-snaptrans.xml")
+    }
 
     $ProguardSrc = Join-Path $RepoRoot "apps\tauri-app\mobile\android\proguard-snaptrans-ffi.pro"
     if (Test-Path $ProguardSrc) {

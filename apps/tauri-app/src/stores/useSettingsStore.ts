@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { applyLanguage } from '@/i18n';
 import { getSettings, saveSettings } from '@/services/translateService';
 import type { AppSettings, ThemeMode } from '@/types/translate';
 
@@ -16,6 +17,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultSourceLang: 'auto',
   defaultTargetLang: 'zh-CN',
   theme: 'system',
+  language: 'system',
   shortcutScreenshot: 'Alt+S',
   shortcutToggleMain: 'Alt+Q',
   autoCheckUpdates: true,
@@ -38,6 +40,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     try {
       const loaded = await getSettings();
       applyTheme(loaded.theme);
+      applyLanguage(loaded.language);
       set({ settings: loaded, loaded: true });
     } catch {
       applyTheme(DEFAULT_SETTINGS.theme);
@@ -48,6 +51,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   updateSettings: async (next: AppSettings) => {
     const warnings = await saveSettings(next);
     applyTheme(next.theme);
+    applyLanguage(next.language);
     set({ settings: next, loaded: true });
     return warnings;
   },

@@ -1,4 +1,5 @@
-import { LANGUAGE_LABEL_MAP, MODE_LABEL_MAP } from '@/constants/languages';
+import { getLanguageLabel, getModeLabel } from '@/constants/languages';
+import i18n from '@/i18n';
 import type { HistoryRecord } from '@/types/translate';
 
 /** 转义 CSV 单元格并按 RFC 4180 包裹引号 */
@@ -15,14 +16,16 @@ export function formatExportDate(date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-/** 将收藏记录格式化为易读的 Markdown 文档 */
+/** 将收藏记录格式化为按当前界面语言本地化的 Markdown 文档 */
 export function formatFavoritesMarkdown(records: HistoryRecord[]): string {
-  const header = `# SnapTrans 收藏\n\n共 ${records.length} 条记录\n`;
+  const title = i18n.t('export.markdownTitle');
+  const countLine = i18n.t('export.markdownCount', { count: records.length });
+  const header = `# ${title}\n\n${countLine}\n`;
   const body = records
     .map((item) => {
-      const modeLabel = MODE_LABEL_MAP[item.mode] ?? '句子';
-      const srcLang = LANGUAGE_LABEL_MAP[item.sourceLang] ?? item.sourceLang;
-      const dstLang = LANGUAGE_LABEL_MAP[item.targetLang] ?? item.targetLang;
+      const modeLabel = getModeLabel(item.mode);
+      const srcLang = getLanguageLabel(item.sourceLang);
+      const dstLang = getLanguageLabel(item.targetLang);
       const dateText = item.createdAt ? item.createdAt.slice(0, 16).replace('T', ' ') : '';
       return `## ${item.sourceText.replace(/\s+/g, ' ').trim()}\n\n- ${modeLabel} · ${srcLang} → ${dstLang}${dateText ? ` · ${dateText}` : ''}\n\n${item.translatedText.trim()}\n`;
     })
@@ -30,13 +33,22 @@ export function formatFavoritesMarkdown(records: HistoryRecord[]): string {
   return `${header}\n${body}`;
 }
 
-/** 将收藏记录格式化为带 UTF-8 BOM 的 CSV（兼容 Excel / Anki 导入） */
+/** 将收藏记录格式化为带 UTF-8 BOM 的 CSV（表头与元数据遵循当前界面语言，兼容 Excel / Anki 导入） */
 export function formatFavoritesCsv(records: HistoryRecord[]): string {
-  const header = ['原文', '译文', '源语言', '目标语言', '模式', '时间'].map(escapeCsvCell).join(',');
+  const header = [
+    i18n.t('export.csvHeaderSource'),
+    i18n.t('export.csvHeaderTranslation'),
+    i18n.t('export.csvHeaderSourceLang'),
+    i18n.t('export.csvHeaderTargetLang'),
+    i18n.t('export.csvHeaderMode'),
+    i18n.t('export.csvHeaderTime'),
+  ]
+    .map(escapeCsvCell)
+    .join(',');
   const rows = records.map((item) => {
-    const modeLabel = MODE_LABEL_MAP[item.mode] ?? '句子';
-    const srcLang = LANGUAGE_LABEL_MAP[item.sourceLang] ?? item.sourceLang;
-    const dstLang = LANGUAGE_LABEL_MAP[item.targetLang] ?? item.targetLang;
+    const modeLabel = getModeLabel(item.mode);
+    const srcLang = getLanguageLabel(item.sourceLang);
+    const dstLang = getLanguageLabel(item.targetLang);
     return [
       item.sourceText,
       item.translatedText,

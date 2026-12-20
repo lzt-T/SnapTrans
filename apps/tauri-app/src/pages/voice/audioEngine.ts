@@ -1,3 +1,5 @@
+import i18n from '@/i18n';
+
 /** 目標音频采样率：16kHz 16-bit LE 单声道 PCM */
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -64,7 +66,7 @@ export class VoiceRecorder {
 
   async start(callbacks: VoiceRecorderCallbacks): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('当前环境不支持麦克风采集');
+      throw new Error(i18n.t('voice.micUnsupported'));
     }
 
     let stream: MediaStream;
@@ -80,12 +82,16 @@ export class VoiceRecorder {
     } catch (err) {
       const name = err instanceof DOMException ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        throw new Error('麦克风权限被拒绝，请在系统隐私设置中允许 SnapTrans 使用麦克风');
+        throw new Error(i18n.t('voice.micDenied'));
       }
       if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        throw new Error('未检测到可用麦克风设备，请检查音频输入设置');
+        throw new Error(i18n.t('voice.micNotFound'));
       }
-      throw new Error(`无法启动麦克风：${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(
+        i18n.t('voice.micStartFailed', {
+          detail: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
 
     if (this.isStopped) {

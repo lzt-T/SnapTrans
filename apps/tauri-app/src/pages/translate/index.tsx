@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftRight,
   ArrowUpRight,
@@ -22,10 +23,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  MODE_LABEL_MAP,
-  SOURCE_LANGUAGES,
-  TARGET_LANGUAGES,
-  TRANSLATE_MODES,
+  getModeLabel,
+  getSourceLanguages,
+  getTargetLanguages,
+  getTranslateModes,
 } from '@/constants/languages';
 import DictionaryResult from '@/pages/translate/components/DictionaryResult';
 import { STARTER_PHRASES } from '@/pages/translate/constants';
@@ -84,10 +85,14 @@ export default function TranslatePage({
     onOpenSettings,
   });
 
+  const { t } = useTranslation();
   const isMobile = isMobilePlatform();
   const submitShortcut = getSubmitShortcutLabel();
   const screenshotKeyLabel = shortcutScreenshot.trim() || 'Alt+S';
-  const resolvedLabel = resolvedMode ? MODE_LABEL_MAP[resolvedMode] : null;
+  const sourceLanguages = getSourceLanguages();
+  const targetLanguages = getTargetLanguages();
+  const translateModes = getTranslateModes();
+  const resolvedLabel = resolvedMode ? getModeLabel(resolvedMode) : null;
   const isWordMode = resolvedMode === 'word' || mode === 'word';
   const showRecent = !isMobile && !sourceText && recentRecords.length > 0;
 
@@ -109,13 +114,13 @@ export default function TranslatePage({
             <div className="flex min-w-0 items-center gap-0.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-0.5">
               <Select value={sourceLang} onValueChange={setSourceLang}>
                 <SelectTrigger
-                  aria-label="源语言"
+                  aria-label={t('translate.sourceLangAria')}
                   className="h-7 rounded-md px-2 text-[13px] font-medium hover:bg-[var(--color-surface-muted)]"
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {SOURCE_LANGUAGES.map((lang) => (
+                  {sourceLanguages.map((lang) => (
                     <SelectItem key={lang.code} value={lang.code}>
                       {lang.label}
                     </SelectItem>
@@ -127,8 +132,8 @@ export default function TranslatePage({
                 type="button"
                 onClick={handleSwapLanguages}
                 disabled={!canSwapLang}
-                title={canSwapLang ? '互换语言' : '自动检测不支持互换'}
-                aria-label="互换语言"
+                title={canSwapLang ? t('translate.swapLanguages') : t('translate.swapDisabledHint')}
+                aria-label={t('translate.swapLanguages')}
                 className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--color-ink-muted)] transition-colors duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] disabled:cursor-not-allowed disabled:opacity-35"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -136,13 +141,13 @@ export default function TranslatePage({
 
               <Select value={targetLang} onValueChange={setTargetLang}>
                 <SelectTrigger
-                  aria-label="目标语言"
+                  aria-label={t('translate.targetLangAria')}
                   className="h-7 rounded-md px-2 text-[13px] font-medium hover:bg-[var(--color-surface-muted)]"
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {TARGET_LANGUAGES.map((lang) => (
+                  {targetLanguages.map((lang) => (
                     <SelectItem key={lang.code} value={lang.code}>
                       {lang.label}
                     </SelectItem>
@@ -157,11 +162,11 @@ export default function TranslatePage({
                 variant="ghost"
                 size="xs"
                 onClick={handleClear}
-                aria-label="清空原文"
+                aria-label={t('translate.clearSourceAria')}
                 className="text-[var(--color-ink-muted)]"
               >
                 <X className="h-3.5 w-3.5" />
-                清空
+                {t('common.clear')}
               </Button>
             )}
           </div>
@@ -170,10 +175,10 @@ export default function TranslatePage({
           <div className="flex items-center border-b border-[var(--color-border)] px-3.5 py-1.5 md:hidden">
             <div
               role="tablist"
-              aria-label="翻译模式"
+              aria-label={t('translate.modeTablistAria')}
               className="flex items-center gap-0.5 rounded-full bg-[var(--color-surface-muted)] p-0.5"
             >
-              {TRANSLATE_MODES.map((item) => {
+              {translateModes.map((item) => {
                 const active = mode === item.value;
                 return (
                   <button
@@ -201,7 +206,7 @@ export default function TranslatePage({
               value={sourceText}
               onChange={(e) => setSourceText(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="输入单词、短语或句子…"
+              placeholder={t('translate.inputPlaceholder')}
               className="min-h-[84px] flex-1 resize-none bg-transparent text-[16px] leading-relaxed text-[var(--color-ink)] outline-none placeholder:text-[var(--color-ink-muted)]/75"
             />
 
@@ -214,7 +219,7 @@ export default function TranslatePage({
                   onClick={() => void handlePasteAndTranslate()}
                 >
                   <ClipboardPaste className="h-3.5 w-3.5" />
-                  粘贴并翻译
+                  {t('translate.pasteAndTranslate')}
                 </Button>
               </div>
             )}
@@ -226,14 +231,14 @@ export default function TranslatePage({
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-ink-muted)]">
                   <History className="h-3.5 w-3.5" />
-                  最近翻译
+                  {t('translate.recentTitle')}
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleClearRecent()}
                   className="cursor-pointer rounded px-1.5 py-0.5 text-xs text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
                 >
-                  清空
+                  {t('common.clear')}
                 </button>
               </div>
               <div className="flex flex-col">
@@ -253,7 +258,7 @@ export default function TranslatePage({
                     </span>
                     {item.isFavorite && (
                       <Star
-                        aria-label="已收藏"
+                        aria-label={t('common.favorited')}
                         className="h-3 w-3 shrink-0 fill-current text-[var(--color-star)]"
                       />
                     )}
@@ -266,7 +271,8 @@ export default function TranslatePage({
           {/* 左底栏：清晰易读的字数/快捷键提示 + 单屏唯一主 CTA */}
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--color-border)] px-4 py-3 sm:px-5">
             <span className="text-xs text-[var(--color-ink-muted)] tabular-nums">
-              {sourceText.length} 字{!isMobile ? ` · ${submitShortcut}` : ''}
+              {t('translate.charCount', { count: sourceText.length })}
+              {!isMobile ? ` · ${submitShortcut}` : ''}
             </span>
 
             <Button
@@ -278,12 +284,12 @@ export default function TranslatePage({
               {isTranslating ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  翻译中
+                  {t('translate.translating')}
                 </>
               ) : (
                 <>
                   <Send className="h-3.5 w-3.5" />
-                  翻译
+                  {t('translate.translateAction')}
                 </>
               )}
             </Button>
@@ -297,10 +303,10 @@ export default function TranslatePage({
             <div className="flex min-w-0 items-center gap-2">
               <div
                 role="tablist"
-                aria-label="翻译模式"
+                aria-label={t('translate.modeTablistAria')}
                 className="hidden items-center gap-0.5 rounded-full bg-[var(--color-surface-muted)] p-0.5 md:flex"
               >
-                {TRANSLATE_MODES.map((item) => {
+                {translateModes.map((item) => {
                   const active = mode === item.value;
                   return (
                     <button
@@ -322,7 +328,7 @@ export default function TranslatePage({
               </div>
 
               <span className="text-xs font-medium text-[var(--color-ink-secondary)] md:hidden">
-                译文
+                {t('translate.translationLabel')}
               </span>
 
               {resolvedLabel && translatedText && (
@@ -339,8 +345,8 @@ export default function TranslatePage({
                     <button
                       type="button"
                       onClick={() => void handleToggleFavorite()}
-                      title={isFavorite ? '取消收藏' : '加入收藏'}
-                      aria-label={isFavorite ? '取消收藏' : '加入收藏'}
+                      title={isFavorite ? t('common.unfavorite') : t('common.favorite')}
+                      aria-label={isFavorite ? t('common.unfavorite') : t('common.favorite')}
                       className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] ${
                         isFavorite
                           ? 'bg-[var(--color-star-bg)] text-[var(--color-star)]'
@@ -358,8 +364,8 @@ export default function TranslatePage({
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => void handleCopyResult()}
-                    title="复制译文"
-                    aria-label="复制译文"
+                    title={t('common.copyTranslation')}
+                    aria-label={t('common.copyTranslation')}
                     className="text-[var(--color-ink-muted)]"
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -373,12 +379,12 @@ export default function TranslatePage({
                   variant="outline"
                   size="xs"
                   onClick={() => void onQuickScreenshot()}
-                  title={`截图翻译 (${screenshotKeyLabel})`}
-                  aria-label="截图翻译"
+                  title={t('translate.screenshotTitle', { key: screenshotKeyLabel })}
+                  aria-label={t('translate.screenshotAria')}
                   className="ml-0.5"
                 >
                   <ScanText className="h-3.5 w-3.5 text-[var(--color-ink-secondary)]" />
-                  <span>截图</span>
+                  <span>{t('translate.screenshotShort')}</span>
                   <kbd className="rounded bg-[var(--color-surface-muted)] px-1 py-0.5 text-[10px] font-medium leading-none text-[var(--color-ink-secondary)]">
                     {screenshotKeyLabel}
                   </kbd>
@@ -395,7 +401,7 @@ export default function TranslatePage({
                 {!hasApiKey ? (
                   <Button type="button" size="sm" onClick={onOpenSettings}>
                     <KeyRound className="h-3.5 w-3.5" />
-                    前往设置
+                    {t('common.openSettings')}
                   </Button>
                 ) : (
                   <Button
@@ -405,7 +411,7 @@ export default function TranslatePage({
                     onClick={() => void handleTranslate()}
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    重试
+                    {t('common.retry')}
                   </Button>
                 )}
               </div>
@@ -419,30 +425,32 @@ export default function TranslatePage({
             ) : isTranslating ? (
               <div className="flex h-full items-center gap-2 text-sm text-[var(--color-ink-secondary)]">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                正在思考译文…
+                {t('translate.thinking')}
               </div>
             ) : !hasApiKey ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
                 <p className="text-sm text-[var(--color-ink-secondary)]">
-                  添加访问密钥即可开始体验流式翻译
+                  {t('translate.missingKeyHint')}
                 </p>
                 <Button type="button" size="sm" onClick={onOpenSettings}>
                   <KeyRound className="h-3.5 w-3.5" />
-                  前往设置
+                  {t('common.openSettings')}
                 </Button>
               </div>
             ) : isMobile ? (
               <div className="flex h-full items-center justify-center text-center">
-                <p className="text-sm text-[var(--color-ink-muted)]">译文将显示在这里</p>
+                <p className="text-sm text-[var(--color-ink-muted)]">
+                  {t('translate.mobileEmptyHint')}
+                </p>
               </div>
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-4 px-2 text-center">
                 <div className="flex flex-col gap-1">
                   <p className="text-sm font-medium text-[var(--color-ink)]">
-                    按 {screenshotKeyLabel} 截图翻译，或在左侧直接输入
+                    {t('translate.desktopEmptyHint', { key: screenshotKeyLabel })}
                   </p>
                   <p className="text-xs text-[var(--color-ink-muted)]">
-                    点一句常用表达，立刻试试：
+                    {t('translate.starterTitle')}
                   </p>
                 </div>
 

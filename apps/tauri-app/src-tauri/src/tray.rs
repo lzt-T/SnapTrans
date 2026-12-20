@@ -1,12 +1,12 @@
+use snaptrans_core::AppLocale;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-use crate::updater::{
-    check_for_update_inner, UpdateStatus, EVENT_UPDATE_OPEN_DIALOG,
-};
+use crate::i18n;
+use crate::updater::{check_for_update_inner, UpdateStatus, EVENT_UPDATE_OPEN_DIALOG};
 use crate::AppState;
 
 /// 系统托盘菜单项标识
@@ -15,34 +15,84 @@ const MENU_SCREENSHOT: &str = "screenshot";
 const MENU_CHECK_UPDATE: &str = "check_update";
 const MENU_QUIT: &str = "quit";
 
-/// 根据是否存在可更新版本动态更新托盘菜单项文案
+/// 持有桌面端托盘全部 4 个菜单项引用，便于语言切换时原地刷新
+pub struct TrayMenuItems {
+    pub open_main: MenuItem<Wry>,
+    pub screenshot: MenuItem<Wry>,
+    pub check_update: MenuItem<Wry>,
+    pub quit: MenuItem<Wry>,
+}
+
+/// 根据更新状态快照判断当前是否应显示「发现新版本」文案
+fn active_available_version(app: &AppHandle) -> Option<String> {
+    let state = app.try_state::<AppState>()?;
+    let snapshot = state.updater.get_snapshot();
+    if matches!(
+        snapshot.status,
+        UpdateStatus::Available
+            | UpdateStatus::Downloading
+            | UpdateStatus::Installing
+            | UpdateStatus::NeedsPermission
+    ) {
+        snapshot
+            .available_version
+            .filter(|ver| !ver.trim().is_empty())
+    } else {
+        None
+    }
+}
+
+/// 根据是否存在可更新版本与当前界面语言动态更新托盘更新菜单项文案
 pub fn set_update_menu_label(app: &AppHandle, available_version: Option<&str>) {
+    let locale = crate::current_locale(app);
     let label = match available_version {
-        Some(ver) if !ver.trim().is_empty() => {
-            format!("发现新版本 v{}", ver.trim().trim_start_matches(['v', 'V']))
-        }
-        _ => "检查更新".to_string(),
+        Some(ver) if !ver.trim().is_empty() => i18n::tray_update_available(locale, ver),
+        _ => i18n::tray_check_update(locale).to_string(),
     };
     if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(guard) = state.tray_update_item.lock() {
-            if let Some(item) = guard.as_ref() {
-                let _ = item.set_text(label);
+        if let Ok(guard) = state.tray_menu_items.lock() {
+            if let Some(items) = guard.as_ref() {
+                let _ = items.check_update.set_text(label);
+            }
+        }
+    }
+}
+
+/// 按指定界面语言原地刷新全部 4 个托盘菜单项文案
+pub fn refresh_tray_labels(app: &AppHandle, locale: AppLocale) {
+    let available = active_available_version(app);
+    let update_label = match available.as_deref() {
+        Some(ver) => i18n::tray_update_available(locale, ver),
+        None => i18n::tray_check_update(locale).to_string(),
+    };
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(guard) = state.tray_menu_items.lock() {
+            if let Some(items) = guard.as_ref() {
+                let _ = items.open_main.set_text(i18n::tray_open_main(locale));
+                let _ = items.screenshot.set_text(i18n::tray_screenshot(locale));
+                let _ = items.check_update.set_text(update_label);
+                let _ = items.quit.set_text(i18n::tray_quit(locale));
             }
         }
     }
 }
 
 /// 初始化系统托盘图标与菜单（「打开主窗口」「截图翻译」「检查更新」「退出」）
-pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let open_main = MenuItem::with_id(app, MENU_OPEN_MAIN, "打开主窗口", true, None::<&str>)?;
-    let screenshot = MenuItem::with_id(app, MENU_SCREENSHOT, "截图翻译", true, None::<&str>)?;
-    let check_update = MenuItem::with_id(app, MENU_CHECK_UPDATE, "检查更新", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, MENU_QUIT, "退出", true, None::<&str>)?;
+pub fn setup_tray(app: &AppHandle, locale: AppLocale) -> Result<(), Box<dyn std::error::Error>> {
+    let open_main = MenuItem::with_id(app, MENU_OPEN_MAIN, i18n::tray_open_main(locale), true, None::<&str>)?;
+    let screenshot = MenuItem::with_id(app, MENU_SCREENSHOT, i18n::tray_screenshot(locale), true, None::<&str>)?;
+    let check_update = MenuItem::with_id(app, MENU_CHECK_UPDATE, i18n::tray_check_update(locale), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, MENU_QUIT, i18n::tray_quit(locale), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open_main, &screenshot, &check_update, &quit])?;
 
     if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut guard) = state.tray_update_item.lock() {
-            *guard = Some(check_update.clone());
+        if let Ok(mut guard) = state.tray_menu_items.lock() {
+            *guard = Some(TrayMenuItems {
+                open_main: open_main.clone(),
+                screenshot: screenshot.clone(),
+                check_update: check_update.clone(),
+                quit: quit.clone(),
+            });
         }
     }
 
@@ -124,27 +174,26 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    let win = WebviewWindowBuilder::new(
-        app,
-        "main",
-        WebviewUrl::App("index.html?view=main".into()),
-    )
-    .title("SnapTrans")
-    .inner_size(920.0, 640.0)
-    .min_inner_size(380.0, 520.0)
-    .center()
-    .build()
-    .map_err(|e| format!("创建主窗口失败：{e}"))?;
+    let locale = crate::current_locale(app);
+    let url = format!("index.html?view=main&lang={}", locale.as_bcp47());
+    let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
+        .title("SnapTrans")
+        .inner_size(920.0, 640.0)
+        .min_inner_size(380.0, 520.0)
+        .center()
+        .build()
+        .map_err(|e| i18n::create_main_window_failed(locale, &e.to_string()))?;
 
     let _ = win.set_focus();
     Ok(())
 }
 
-/// 重新注册全局快捷键，返回冲突或解析失败的中文提示列表（不阻塞应用运行）
+/// 重新注册全局快捷键，返回冲突或解析失败的本地化提示列表（不阻塞应用运行）
 pub fn register_shortcuts(
     app: &AppHandle,
     screenshot_key: &str,
     toggle_main_key: &str,
+    locale: AppLocale,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     let global = app.global_shortcut();
@@ -162,11 +211,19 @@ pub fn register_shortcuts(
                         });
                     }
                 }) {
-                    warnings.push(format!("截图快捷键「{shot_key}」注册失败或已被占用：{err}"));
+                    warnings.push(i18n::shortcut_screenshot_occupied(
+                        locale,
+                        shot_key,
+                        &err.to_string(),
+                    ));
                 }
             }
             Err(err) => {
-                warnings.push(format!("截图快捷键「{shot_key}」格式无效：{err}"));
+                warnings.push(i18n::shortcut_screenshot_invalid(
+                    locale,
+                    shot_key,
+                    &err.to_string(),
+                ));
             }
         }
     }
@@ -183,11 +240,19 @@ pub fn register_shortcuts(
                         });
                     }
                 }) {
-                    warnings.push(format!("主窗口快捷键「{main_key}」注册失败或已被占用：{err}"));
+                    warnings.push(i18n::shortcut_toggle_main_occupied(
+                        locale,
+                        main_key,
+                        &err.to_string(),
+                    ));
                 }
             }
             Err(err) => {
-                warnings.push(format!("主窗口快捷键「{main_key}」格式无效：{err}"));
+                warnings.push(i18n::shortcut_toggle_main_invalid(
+                    locale,
+                    main_key,
+                    &err.to_string(),
+                ));
             }
         }
     }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
   clearHistory,
@@ -24,6 +25,7 @@ export function useTranslate({
   onRestoredHandled,
   onOpenSettings,
 }: UseTranslateOptions) {
+  const { t } = useTranslation();
   const settings = useSettingsStore((s) => s.settings);
   const settingsLoaded = useSettingsStore((s) => s.loaded);
 
@@ -68,7 +70,7 @@ export function useTranslate({
     }
 
     if (!hasApiKey) {
-      setErrorMessage('请先在设置中添加访问密钥后再开始翻译');
+      setErrorMessage(t('translate.missingKeyError'));
       onOpenSettings();
       return;
     }
@@ -124,12 +126,12 @@ export function useTranslate({
     try {
       const text = await navigator.clipboard.readText();
       if (!text.trim()) {
-        toast.info('剪贴板暂无可翻译的文本');
+        toast.info(t('translate.clipboardEmpty'));
         return;
       }
       await handleTranslate(text);
     } catch {
-      toast.error('无法读取剪贴板，请直接粘贴到输入框');
+      toast.error(t('translate.clipboardReadFailed'));
     }
   };
 
@@ -166,9 +168,9 @@ export function useTranslate({
     try {
       await clearHistory(true);
       await refreshRecentRecords();
-      toast.success('已清空未收藏的历史记录');
+      toast.success(t('translate.clearedUnstarred'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '清空失败');
+      toast.error(err instanceof Error ? err.message : t('translate.clearFailed'));
     }
   };
 
@@ -193,9 +195,9 @@ export function useTranslate({
     if (!translatedText) return;
     try {
       await navigator.clipboard.writeText(translatedText);
-      toast.success('已复制译文');
+      toast.success(t('common.copiedTranslation'));
     } catch {
-      toast.error('复制失败，请手动选中文本');
+      toast.error(t('translate.copyFailedManual'));
     }
   };
 
@@ -205,10 +207,10 @@ export function useTranslate({
     try {
       const next = await toggleFavorite(historyId);
       setIsFavorite(next);
-      toast.success(next ? '已加入收藏' : '已取消收藏');
+      toast.success(next ? t('common.addedToFavorites') : t('common.removedFromFavorites'));
       void refreshRecentRecords();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '操作失败');
+      toast.error(err instanceof Error ? err.message : t('common.operationFailed'));
     }
   };
 

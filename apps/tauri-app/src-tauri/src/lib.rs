@@ -1,23 +1,26 @@
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod capture;
+mod i18n;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod tray;
 mod updater;
 
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::Mutex;
 use std::time::Duration;
 
+use snaptrans_core::i18n::messages as core_messages;
 use snaptrans_core::{
-    join_blocks_text, resolve_translate_mode, AppSettings, GeminiLiveTranslator,
+    join_blocks_text, resolve_translate_mode, AppLocale, AppSettings, GeminiLiveTranslator,
     GeminiScreenshotTranslator, GeminiTranslator, HistoryRecord, ScreenshotTranslateRequest,
     ScreenshotTranslateResult, ScreenshotTranslator, Storage, TranslateMode, TranslateRequest,
     TranslateStreamEvent, VoiceSessionHandle, VoiceTranslateConfig, VoiceTranslateEvent,
     DEFAULT_LIVE_TRANSLATE_MODEL,
 };
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
-use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use capture::{crop_pending_capture, CropRatio, CroppedCapture, PendingCapture, ScreenCapturer, XcapCapturer};
@@ -32,6 +35,9 @@ struct CropRatio {
     _rh: Option<f64>,
 }
 
+/// 界面语言变更广播事件名称（用于多窗口实时同步）
+pub const EVENT_SETTINGS_LANGUAGE_CHANGED: &str = "settings:language-changed";
+
 /// 应用共享运行时状态，集中管理存储、HTTP 连接池、截图缓存、活跃语音会话、更新状态与退出标记
 pub struct AppState {
     pub storage: Storage,
@@ -40,11 +46,27 @@ pub struct AppState {
     pub active_voice: tokio::sync::Mutex<Option<VoiceSessionHandle>>,
     pub updater: updater::UpdaterManager,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub tray_update_item: Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>,
+    pub tray_menu_items: Mutex<Option<tray::TrayMenuItems>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub pending_capture: Mutex<Option<PendingCapture>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub last_crop: Mutex<Option<CroppedCapture>>,
+}
+
+/// 从 `AppState` 读取当前生效的界面语言
+fn locale_from_state(state: &AppState) -> AppLocale {
+    state
+        .storage
+        .get_settings()
+        .map(|s| AppLocale::resolve(&s.language))
+        .unwrap_or_else(|_| AppLocale::detect_system())
+}
+
+/// 从 `AppHandle` 读取当前生效的界面语言
+pub(crate) fn current_locale(app: &AppHandle) -> AppLocale {
+    app.try_state::<AppState>()
+        .map(|s| locale_from_state(&s))
+        .unwrap_or_else(AppLocale::detect_system)
 }
 
 /// 桌面端退出前统一清理：停止活跃语音会话、注销全局快捷键并解除驻留退出拦截
@@ -70,10 +92,14 @@ async fn translate_stream(
     on_event: Channel<TranslateStreamEvent>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let settings = state.storage.get_settings().map_err(|e| e.to_string())?;
+    let settings = state
+        .storage
+        .get_settings()
+        .map_err(|e| e.localized(AppLocale::detect_system()))?;
+    let locale = AppLocale::resolve(&settings.language);
     let api_key = settings.gemini_api_key.trim().to_string();
     if api_key.is_empty() {
-        let message = "请先在设置中填写 Gemini API Key".to_string();
+        let message = core_messages::missing_api_key(locale).to_string();
         let _ = on_event.send(TranslateStreamEvent::Error {
             message: message.clone(),
         });
@@ -82,7 +108,7 @@ async fn translate_stream(
 
     let trimmed_text = request.text.trim().to_string();
     if trimmed_text.is_empty() {
-        let message = "请输入需要翻译的内容".to_string();
+        let message = core_messages::empty_translate_input(locale).to_string();
         let _ = on_event.send(TranslateStreamEvent::Error {
             message: message.clone(),
         });
@@ -103,6 +129,7 @@ async fn translate_stream(
             &request.source_lang,
             &request.target_lang,
             resolved_mode,
+            locale,
             |delta| {
                 let _ = on_event.send(TranslateStreamEvent::Delta { text: delta });
             },
@@ -121,7 +148,7 @@ async fn translate_stream(
                     resolved_mode,
                     &model,
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.localized(locale))?;
 
             let _ = on_event.send(TranslateStreamEvent::Completed {
                 full_text,
@@ -131,7 +158,7 @@ async fn translate_stream(
             Ok(())
         }
         Err(err) => {
-            let message = err.to_string();
+            let message = err.localized(locale);
             let _ = on_event.send(TranslateStreamEvent::Error {
                 message: message.clone(),
             });
@@ -143,34 +170,47 @@ async fn translate_stream(
 /// 读取当前应用设置
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
-    state.storage.get_settings().map_err(|e| e.to_string())
+    state
+        .storage
+        .get_settings()
+        .map_err(|e| e.localized(AppLocale::detect_system()))
 }
 
-/// 保存应用设置并在桌面端即时重注册全局快捷键，返回快捷键冲突警告列表
+/// 保存应用设置、同步刷新桌面托盘与窗口标题并广播语言变更事件
 #[tauri::command]
 fn save_settings(
     settings: AppSettings,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<String>, String> {
+    let locale = AppLocale::resolve(&settings.language);
     state
         .storage
         .save_settings(&settings)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.localized(locale))?;
+
+    let _ = app.emit(EVENT_SETTINGS_LANGUAGE_CHANGED, locale.as_bcp47());
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
+        tray::refresh_tray_labels(&app, locale);
+        if let Some(win) = app.get_webview_window("capture") {
+            let _ = win.set_title(i18n::window_title_capture(locale));
+        }
+        if let Some(win) = app.get_webview_window("popup") {
+            let _ = win.set_title(i18n::window_title_popup(locale));
+        }
         let warnings = tray::register_shortcuts(
             &app,
             &settings.shortcut_screenshot,
             &settings.shortcut_toggle_main,
+            locale,
         );
         return Ok(warnings);
     }
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = app;
         Ok(Vec::new())
     }
 }
@@ -197,31 +237,41 @@ fn list_history(
     limit: Option<usize>,
     state: State<'_, AppState>,
 ) -> Result<Vec<HistoryRecord>, String> {
+    let locale = locale_from_state(&state);
     state
         .storage
         .list_history(keyword.as_deref(), only_favorites, limit.unwrap_or(100))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.localized(locale))
 }
 
 /// 切换历史记录收藏状态
 #[tauri::command]
 fn toggle_favorite(id: i64, state: State<'_, AppState>) -> Result<bool, String> {
-    state.storage.toggle_favorite(id).map_err(|e| e.to_string())
+    let locale = locale_from_state(&state);
+    state
+        .storage
+        .toggle_favorite(id)
+        .map_err(|e| e.localized(locale))
 }
 
 /// 删除单条历史记录
 #[tauri::command]
 fn delete_history(id: i64, state: State<'_, AppState>) -> Result<(), String> {
-    state.storage.delete_history(id).map_err(|e| e.to_string())
+    let locale = locale_from_state(&state);
+    state
+        .storage
+        .delete_history(id)
+        .map_err(|e| e.localized(locale))
 }
 
 /// 清空历史记录，可选择保留已收藏生词
 #[tauri::command]
 fn clear_history(keep_favorites: bool, state: State<'_, AppState>) -> Result<(), String> {
+    let locale = locale_from_state(&state);
     state
         .storage
         .clear_history(keep_favorites)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.localized(locale))
 }
 
 /// 禁用 Windows DWM 窗口打开放大/关闭缩小系统动画，避免全屏遮罩出现缩放重影跳动
@@ -257,13 +307,14 @@ fn disable_window_transitions(_win: &tauri::WebviewWindow) {}
 /// 触发桌面端截图捕获并拉起全屏冻结框选遮罩
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn start_screenshot_capture(app: &AppHandle) -> Result<(), String> {
+    let locale = current_locale(app);
     let cursor_pos = app
         .cursor_position()
         .ok()
         .map(|pos| (pos.x.round() as i32, pos.y.round() as i32));
 
     let capturer = XcapCapturer;
-    let pending = capturer.capture_at_cursor(cursor_pos)?;
+    let pending = capturer.capture_at_cursor(cursor_pos, locale)?;
     let phys_x = pending.monitor_x;
     let phys_y = pending.monitor_y;
     let phys_w = pending.raw_image.width();
@@ -276,7 +327,7 @@ pub fn start_screenshot_capture(app: &AppHandle) -> Result<(), String> {
         let mut slot = state
             .pending_capture
             .lock()
-            .map_err(|e| format!("截图状态锁异常：{e}"))?;
+            .map_err(|e| i18n::capture_state_lock_error(locale, &e.to_string()))?;
         *slot = Some(pending);
     }
 
@@ -286,23 +337,20 @@ pub fn start_screenshot_capture(app: &AppHandle) -> Result<(), String> {
     }
 
     // 先以透明隐藏态创建遮罩窗，禁用 DWM 动画并按物理像素 1:1 对齐真实显示器
-    let win = WebviewWindowBuilder::new(
-        app,
-        "capture",
-        WebviewUrl::App("index.html?view=capture".into()),
-    )
-    .title("SnapTrans 框选截图")
-    .position(f64::from(phys_x), f64::from(phys_y))
-    .inner_size(logical_w, logical_h)
-    .decorations(false)
-    .transparent(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .resizable(false)
-    .shadow(false)
-    .visible(false)
-    .build()
-    .map_err(|e| format!("创建框选遮罩窗口失败：{e}"))?;
+    let capture_url = format!("index.html?view=capture&lang={}", locale.as_bcp47());
+    let win = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App(capture_url.into()))
+        .title(i18n::window_title_capture(locale))
+        .position(f64::from(phys_x), f64::from(phys_y))
+        .inner_size(logical_w, logical_h)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .visible(false)
+        .build()
+        .map_err(|e| i18n::create_capture_window_failed(locale, &e.to_string()))?;
 
     disable_window_transitions(&win);
     let _ = win.set_position(tauri::PhysicalPosition::new(phys_x, phys_y));
@@ -324,11 +372,17 @@ fn open_popup_window(
         let _ = old_popup.close();
     }
 
-    let theme = app
+    let settings = app
         .try_state::<AppState>()
-        .and_then(|s| s.storage.get_settings().ok())
-        .map(|st| st.theme)
+        .and_then(|s| s.storage.get_settings().ok());
+    let theme = settings
+        .as_ref()
+        .map(|st| st.theme.clone())
         .unwrap_or_else(|| "system".to_string());
+    let locale = settings
+        .as_ref()
+        .map(|st| AppLocale::resolve(&st.language))
+        .unwrap_or_else(AppLocale::detect_system);
 
     let popup_bg = match theme.as_str() {
         "light" => tauri::window::Color(250, 250, 249, 255),
@@ -338,17 +392,14 @@ fn open_popup_window(
     let win_w = (f64::from(crop_w) + 32.0).clamp(440.0, 720.0);
     let win_h = (f64::from(crop_h) + 110.0).clamp(320.0, 620.0);
 
-    let mut builder = WebviewWindowBuilder::new(
-        app,
-        "popup",
-        WebviewUrl::App(format!("index.html?view=popup&theme={theme}").into()),
-    )
-    .title("SnapTrans 截图翻译")
-    .inner_size(win_w, win_h)
-    .min_inner_size(340.0, 240.0)
-    .decorations(false)
-    .background_color(popup_bg)
-    .always_on_top(true);
+    let popup_url = format!("index.html?view=popup&theme={theme}&lang={}", locale.as_bcp47());
+    let mut builder = WebviewWindowBuilder::new(app, "popup", WebviewUrl::App(popup_url.into()))
+        .title(i18n::window_title_popup(locale))
+        .inner_size(win_w, win_h)
+        .min_inner_size(340.0, 240.0)
+        .decorations(false)
+        .background_color(popup_bg)
+        .always_on_top(true);
 
     if anchor_x <= 0.0 && anchor_y <= 0.0 {
         builder = builder.center();
@@ -360,7 +411,7 @@ fn open_popup_window(
     let win = builder
         .visible(false)
         .build()
-        .map_err(|e| format!("创建结果浮窗失败：{e}"))?;
+        .map_err(|e| i18n::create_popup_window_failed(locale, &e.to_string()))?;
 
     disable_window_transitions(&win);
 
@@ -376,27 +427,29 @@ async fn trigger_screenshot(app: AppHandle) -> Result<(), String> {
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = app;
-        Err("当前平台暂不支持桌面框选截图".to_string())
+        let locale = current_locale(&app);
+        Err(i18n::platform_screenshot_unsupported(locale).to_string())
     }
 }
 
 /// 返回冻结遮罩使用的轻量 JPEG 预览字节（避免 base64 膨胀）
 #[tauri::command]
 fn get_capture_preview(state: State<'_, AppState>) -> Result<Response, String> {
+    let locale = locale_from_state(&state);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let guard = state
             .pending_capture
             .lock()
-            .map_err(|e| format!("截图状态锁异常：{e}"))?;
-        let pending = guard.as_ref().ok_or_else(|| "当前没有待框选的截图".to_string())?;
+            .map_err(|e| i18n::capture_state_lock_error(locale, &e.to_string()))?;
+        let pending = guard
+            .as_ref()
+            .ok_or_else(|| i18n::no_pending_capture(locale).to_string())?;
         return Ok(Response::new(pending.preview_jpeg.clone()));
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = state;
-        Err("当前平台不支持".to_string())
+        Err(i18n::platform_unsupported(locale).to_string())
     }
 }
 
@@ -409,17 +462,20 @@ async fn commit_capture_crop(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let locale = locale_from_state(&state);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let pending = {
             let mut guard = state
                 .pending_capture
                 .lock()
-                .map_err(|e| format!("截图状态锁异常：{e}"))?;
-            guard.take().ok_or_else(|| "当前没有待框选的截图".to_string())?
+                .map_err(|e| i18n::capture_state_lock_error(locale, &e.to_string()))?;
+            guard
+                .take()
+                .ok_or_else(|| i18n::no_pending_capture(locale).to_string())?
         };
 
-        let cropped = crop_pending_capture(pending, ratio)?;
+        let cropped = crop_pending_capture(pending, ratio, locale)?;
         let crop_w = cropped.width;
         let crop_h = cropped.height;
 
@@ -427,7 +483,7 @@ async fn commit_capture_crop(
             let mut crop_guard = state
                 .last_crop
                 .lock()
-                .map_err(|e| format!("裁剪缓存锁异常：{e}"))?;
+                .map_err(|e| i18n::crop_cache_lock_error(locale, &e.to_string()))?;
             *crop_guard = Some(cropped);
         }
 
@@ -445,8 +501,8 @@ async fn commit_capture_crop(
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = (ratio, anchor_x, anchor_y, app, state);
-        Err("当前平台不支持".to_string())
+        let _ = (ratio, anchor_x, anchor_y, app);
+        Err(i18n::platform_unsupported(locale).to_string())
     }
 }
 
@@ -497,19 +553,21 @@ async fn cancel_capture(app: AppHandle, state: State<'_, AppState>) -> Result<()
 /// 返回最近一次裁剪图的 JPEG 二进制供结果浮窗原图重绘使用
 #[tauri::command]
 fn get_popup_image(state: State<'_, AppState>) -> Result<Response, String> {
+    let locale = locale_from_state(&state);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let guard = state
             .last_crop
             .lock()
-            .map_err(|e| format!("裁剪缓存锁异常：{e}"))?;
-        let crop = guard.as_ref().ok_or_else(|| "未找到裁剪截图".to_string())?;
+            .map_err(|e| i18n::crop_cache_lock_error(locale, &e.to_string()))?;
+        let crop = guard
+            .as_ref()
+            .ok_or_else(|| i18n::crop_not_found(locale).to_string())?;
         return Ok(Response::new(crop.jpeg_bytes.clone()));
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = state;
-        Err("当前平台不支持".to_string())
+        Err(i18n::platform_unsupported(locale).to_string())
     }
 }
 
@@ -519,10 +577,14 @@ async fn translate_screenshot(
     target_lang: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ScreenshotTranslateResult, String> {
-    let settings = state.storage.get_settings().map_err(|e| e.to_string())?;
+    let settings = state
+        .storage
+        .get_settings()
+        .map_err(|e| e.localized(AppLocale::detect_system()))?;
+    let locale = AppLocale::resolve(&settings.language);
     let api_key = settings.gemini_api_key.trim().to_string();
     if api_key.is_empty() {
-        return Err("请先在设置中填写 Gemini API Key".to_string());
+        return Err(core_messages::missing_api_key(locale).to_string());
     }
 
     let image_jpeg_base64 = {
@@ -531,16 +593,16 @@ async fn translate_screenshot(
             let guard = state
                 .last_crop
                 .lock()
-                .map_err(|e| format!("裁剪缓存锁异常：{e}"))?;
+                .map_err(|e| i18n::crop_cache_lock_error(locale, &e.to_string()))?;
             guard
                 .as_ref()
-                .ok_or_else(|| "未找到待翻译的截图".to_string())?
+                .ok_or_else(|| i18n::pending_crop_not_found(locale).to_string())?
                 .jpeg_base64
                 .clone()
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            return Err("当前平台暂不支持桌面截图翻译".to_string());
+            return Err(i18n::platform_screenshot_translate_unsupported(locale).to_string());
         }
     };
 
@@ -553,13 +615,14 @@ async fn translate_screenshot(
         image_jpeg_base64,
         source_lang: "auto".to_string(),
         target_lang: resolved_target.clone(),
+        locale,
     };
 
     let translator = GeminiScreenshotTranslator::new(state.http_client.clone());
     let blocks = translator
         .translate_screenshot(&api_key, &model, &request)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.localized(locale))?;
 
     let (history_id, is_favorite) = if !blocks.is_empty() {
         let (source_text, translated_text) = join_blocks_text(&blocks);
@@ -574,7 +637,7 @@ async fn translate_screenshot(
                     TranslateMode::Screenshot,
                     &model,
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.localized(locale))?;
             (Some(id), fav)
         } else {
             (None, false)
@@ -598,10 +661,14 @@ async fn start_voice_session(
     on_event: Channel<VoiceTranslateEvent>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let settings = state.storage.get_settings().map_err(|e| e.to_string())?;
+    let settings = state
+        .storage
+        .get_settings()
+        .map_err(|e| e.localized(AppLocale::detect_system()))?;
+    let locale = AppLocale::resolve(&settings.language);
     let api_key = settings.gemini_api_key.trim().to_string();
     if api_key.is_empty() {
-        return Err("请先在设置中填写 Gemini API Key".to_string());
+        return Err(core_messages::missing_api_key(locale).to_string());
     }
 
     // 启动新会话前强制优雅关闭可能残留的旧会话，防止连接泄漏
@@ -616,13 +683,14 @@ async fn start_voice_session(
     let config = VoiceTranslateConfig {
         target_lang,
         voice_name: None,
+        locale,
     };
 
     let handle = GeminiLiveTranslator::start_session(api_key, config, move |event| {
         let _ = on_event.send(event);
     })
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.localized(locale))?;
 
     let mut guard = state.active_voice.lock().await;
     *guard = Some(handle);
@@ -679,10 +747,11 @@ fn save_voice_history(
     target_lang: String,
     state: State<'_, AppState>,
 ) -> Result<i64, String> {
+    let locale = locale_from_state(&state);
     let src = source_text.trim();
     let dst = translated_text.trim();
     if src.is_empty() && dst.is_empty() {
-        return Err("无有效字幕可归档".to_string());
+        return Err(i18n::no_voice_transcript(locale).to_string());
     }
     let model = DEFAULT_LIVE_TRANSLATE_MODEL
         .strip_prefix("models/")
@@ -690,7 +759,7 @@ fn save_voice_history(
     state
         .storage
         .insert_history(src, dst, "auto", &target_lang, TranslateMode::Voice, model)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.localized(locale))
 }
 
 /// 返回当前应用版本号
@@ -778,6 +847,7 @@ pub fn run() {
             let db_path = data_dir.join("snaptrans.db");
             let storage = Storage::open(&db_path)?;
             let initial_settings = storage.get_settings().unwrap_or_default();
+            let initial_locale = AppLocale::resolve(&initial_settings.language);
             let current_version = app.package_info().version.to_string();
 
             app.manage(AppState {
@@ -787,7 +857,7 @@ pub fn run() {
                 active_voice: tokio::sync::Mutex::new(None),
                 updater: updater::UpdaterManager::new(current_version),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                tray_update_item: Mutex::new(None),
+                tray_menu_items: Mutex::new(None),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 pending_capture: Mutex::new(None),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -796,11 +866,12 @@ pub fn run() {
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
-                tray::setup_tray(app.handle())?;
+                tray::setup_tray(app.handle(), initial_locale)?;
                 let warnings = tray::register_shortcuts(
                     app.handle(),
                     &initial_settings.shortcut_screenshot,
                     &initial_settings.shortcut_toggle_main,
+                    initial_locale,
                 );
                 for warn in warnings {
                     eprintln!("[SnapTrans] {warn}");
