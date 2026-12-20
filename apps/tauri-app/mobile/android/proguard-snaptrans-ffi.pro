@@ -20,3 +20,9 @@
 
 # 保留反射与泛型签名元数据
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# 保留供 WebView 调用的原生 JS 桥接类及其 @JavascriptInterface 方法
+-keepclassmembers class com.snaptrans.app.MainActivity$SnapTransAndroidBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.snaptrans.app.MainActivity$SnapTransAndroidBridge { *; }

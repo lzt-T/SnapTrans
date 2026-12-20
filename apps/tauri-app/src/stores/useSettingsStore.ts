@@ -2,12 +2,14 @@ import { create } from 'zustand';
 import { applyLanguage } from '@/i18n';
 import { getSettings, saveSettings } from '@/services/translateService';
 import type { AppSettings, ThemeMode } from '@/types/translate';
+import { syncNativeSystemBarTheme } from '@/utils/platform';
 
 /** 将主题模式同步到根节点 class，驱动 Tailwind dark 变体 */
 export function applyTheme(theme: ThemeMode): void {
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const shouldUseDark = theme === 'dark' || (theme === 'system' && prefersDark);
   document.documentElement.classList.toggle('dark', shouldUseDark);
+  syncNativeSystemBarTheme(shouldUseDark);
 }
 
 /** 全局默认设置 */
@@ -18,7 +20,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultTargetLang: 'zh-CN',
   theme: 'system',
   language: 'system',
-  shortcutScreenshot: 'Alt+S',
+  shortcutScreenshot: 'F2',
   shortcutToggleMain: 'Alt+Q',
   autoCheckUpdates: true,
   ignoredUpdateVersion: '',

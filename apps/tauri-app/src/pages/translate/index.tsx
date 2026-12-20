@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftRight,
@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import ConfirmDialog from '@/components/ui/confirm-dialog';
 import {
   Select,
   SelectContent,
@@ -31,9 +32,9 @@ import {
 import DictionaryResult from '@/pages/translate/components/DictionaryResult';
 import { STARTER_PHRASES } from '@/pages/translate/constants';
 import { useTranslate } from '@/pages/translate/useTranslate';
-import { formatRecentPreview } from '@/pages/translate/utils';
+import { formatRecentPreview, predictWordMode } from '@/pages/translate/utils';
 import type { HistoryRecord } from '@/types/translate';
-import { getSubmitShortcutLabel, isMobilePlatform } from '@/utils/platform';
+import { isMobilePlatform } from '@/utils/platform';
 
 interface TranslatePageProps {
   restoredRecord: HistoryRecord | null;
@@ -41,6 +42,7 @@ interface TranslatePageProps {
   onOpenSettings: () => void;
   shortcutScreenshot: string;
   onQuickScreenshot: () => Promise<void>;
+  isVisible?: boolean;
 }
 
 /** 词句翻译主页面：极简墨白一体台，左栏专注语种与输入，右栏承载模式、译文与截图快捷入口 */
@@ -50,6 +52,7 @@ export default function TranslatePage({
   onOpenSettings,
   shortcutScreenshot,
   onQuickScreenshot,
+  isVisible = true,
 }: TranslatePageProps) {
   const {
     sourceText,
@@ -83,23 +86,32 @@ export default function TranslatePage({
     restoredRecord,
     onRestoredHandled,
     onOpenSettings,
+    isVisible,
   });
 
   const { t } = useTranslation();
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const isMobile = isMobilePlatform();
-  const submitShortcut = getSubmitShortcutLabel();
-  const screenshotKeyLabel = shortcutScreenshot.trim() || 'Alt+S';
+  const screenshotKeyLabel = shortcutScreenshot.trim() || 'F2';
   const sourceLanguages = getSourceLanguages();
   const targetLanguages = getTargetLanguages();
   const translateModes = getTranslateModes();
   const resolvedLabel = resolvedMode ? getModeLabel(resolvedMode) : null;
-  const isWordMode = resolvedMode === 'word' || mode === 'word';
+  const isWordMode =
+    resolvedMode !== null
+      ? resolvedMode === 'word'
+      : mode === 'word' || (mode === 'auto' && predictWordMode(translatedSource));
   const showRecent = !isMobile && !sourceText && recentRecords.length > 0;
 
+  /** 桌面端 Enter 直接翻译、Shift+Enter 换行（兼容 Ctrl/Cmd+Enter 并规避输入法选词误触） */
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    if (isMobile || event.key !== 'Enter') return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.ctrlKey || event.metaKey || !event.shiftKey) {
       event.preventDefault();
-      void handleTranslate();
+      if (canTranslate) {
+        void handleTranslate();
+      }
     }
   };
 
@@ -235,7 +247,7 @@ export default function TranslatePage({
                 </span>
                 <button
                   type="button"
-                  onClick={() => void handleClearRecent()}
+                  onClick={() => setConfirmClearOpen(true)}
                   className="cursor-pointer rounded px-1.5 py-0.5 text-xs text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
                 >
                   {t('common.clear')}
@@ -270,16 +282,20 @@ export default function TranslatePage({
 
           {/* 左底栏：清晰易读的字数/快捷键提示 + 单屏唯一主 CTA */}
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--color-border)] px-4 py-3 sm:px-5">
-            <span className="text-xs text-[var(--color-ink-muted)] tabular-nums">
+            <span className="min-w-0 truncate text-xs text-[var(--color-ink-muted)] tabular-nums">
               {t('translate.charCount', { count: sourceText.length })}
-              {!isMobile ? ` · ${submitShortcut}` : ''}
+              {!isMobile ? ` · ${t('translate.shortcutHint')}` : ''}
             </span>
 
             <Button
               type="button"
               onClick={() => void handleTranslate()}
               disabled={!canTranslate}
-              className="focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)]"
+              className={`focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)] ${
+                isTranslating
+                  ? 'disabled:border-transparent disabled:bg-[var(--color-accent)]/85 disabled:text-[var(--color-accent-foreground)] disabled:hover:bg-[var(--color-accent)]/85'
+                  : ''
+              }`}
             >
               {isTranslating ? (
                 <>
@@ -331,7 +347,7 @@ export default function TranslatePage({
                 {t('translate.translationLabel')}
               </span>
 
-              {resolvedLabel && translatedText && (
+              {resolvedLabel && (translatedText || isTranslating) && (
                 <span className="rounded-md bg-[var(--color-surface-muted)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink-secondary)]">
                   {resolvedLabel}
                 </span>
@@ -415,18 +431,14 @@ export default function TranslatePage({
                   </Button>
                 )}
               </div>
-            ) : translatedText ? (
+            ) : translatedText || isTranslating ? (
               <DictionaryResult
                 headword={translatedSource}
                 translatedText={translatedText}
                 isWordMode={isWordMode}
                 isTranslating={isTranslating}
+                loadingLabel={t('translate.translating')}
               />
-            ) : isTranslating ? (
-              <div className="flex h-full items-center gap-2 text-sm text-[var(--color-ink-secondary)]">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t('translate.thinking')}
-              </div>
             ) : !hasApiKey ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
                 <p className="text-sm text-[var(--color-ink-secondary)]">
@@ -472,6 +484,19 @@ export default function TranslatePage({
           </div>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title={t('history.clearConfirmTitle')}
+        description={t('history.clearConfirmDescription')}
+        confirmLabel={t('history.clearConfirmAction')}
+        destructive
+        onCancel={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          setConfirmClearOpen(false);
+          void handleClearRecent();
+        }}
+      />
     </div>
   );
 }

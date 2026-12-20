@@ -8,6 +8,7 @@ import UpdateDialog from '@/components/UpdateDialog';
 import HistoryPage from '@/pages/history';
 import TranslatePage from '@/pages/translate';
 import VoicePage from '@/pages/voice';
+import type { VoiceStatus } from '@/pages/voice/useVoiceTranslate';
 import { triggerScreenshot } from '@/services/translateService';
 import { applyTheme, useSettingsStore } from '@/stores/useSettingsStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
@@ -39,6 +40,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('translate');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [restoredRecord, setRestoredRecord] = useState<HistoryRecord | null>(null);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle');
   const [isDark, setIsDark] = useState(() => resolveIsDark(useSettingsStore.getState().settings.theme));
 
   const settings = useSettingsStore((s) => s.settings);
@@ -141,19 +143,38 @@ export default function App() {
         >
           {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
             const active = activeTab === id;
+            const isVoiceLive = id === 'voice' && voiceStatus !== 'idle';
+            const label = t(labelKey);
+            const voiceStatusHint =
+              voiceStatus === 'connecting' ? t('voice.connecting') : t('voice.liveBadge');
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
+                title={isVoiceLive ? voiceStatusHint : undefined}
+                aria-label={isVoiceLive ? `${label} · ${voiceStatusHint}` : undefined}
                 className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] sm:px-3.5 ${
                   active
                     ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-xs'
                     : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink)]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                {t(labelKey)}
+                <Icon
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    isVoiceLive ? 'text-[var(--color-danger)]' : ''
+                  }`}
+                />
+                {label}
+                {isVoiceLive && (
+                  <span
+                    aria-hidden="true"
+                    className="relative flex h-2 w-2 shrink-0 items-center justify-center"
+                  >
+                    <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--color-danger)] opacity-75 motion-safe:animate-ping" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--color-danger)]" />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -196,19 +217,24 @@ export default function App() {
       </header>
 
       <main className="min-h-0 flex-1 overflow-hidden">
-        {activeTab === 'translate' ? (
+        {/* 翻译与语音视图采用隐藏保活，避免切换标签时丢失输入、译文或中断实时录音 */}
+        <div className={activeTab === 'translate' ? 'h-full' : 'hidden'}>
           <TranslatePage
             restoredRecord={restoredRecord}
             onRestoredHandled={handleRestoredHandled}
             onOpenSettings={() => setSettingsOpen(true)}
             shortcutScreenshot={settings.shortcutScreenshot}
             onQuickScreenshot={handleQuickScreenshot}
+            isVisible={activeTab === 'translate'}
           />
-        ) : activeTab === 'voice' ? (
-          <VoicePage onOpenSettings={() => setSettingsOpen(true)} />
-        ) : (
-          <HistoryPage onRestore={handleRestoreRecord} />
-        )}
+        </div>
+        <div className={activeTab === 'voice' ? 'h-full' : 'hidden'}>
+          <VoicePage
+            onOpenSettings={() => setSettingsOpen(true)}
+            onStatusChange={setVoiceStatus}
+          />
+        </div>
+        {activeTab === 'history' && <HistoryPage onRestore={handleRestoreRecord} />}
       </main>
 
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

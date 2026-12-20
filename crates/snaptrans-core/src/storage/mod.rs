@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(initial.theme, "system");
         assert_eq!(initial.language, "system");
         assert_eq!(initial.default_target_lang, "zh-CN");
-        assert_eq!(initial.shortcut_screenshot, "Alt+S");
+        assert_eq!(initial.shortcut_screenshot, "F2");
         assert_eq!(initial.shortcut_toggle_main, "Alt+Q");
         assert!(initial.auto_check_updates);
         assert_eq!(initial.ignored_update_version, "");

@@ -33,11 +33,11 @@ pub fn build_system_instruction(source_lang: &str, target_lang: &str, mode: Tran
 
     match mode {
         TranslateMode::Word => format!(
-            "你是一本简洁精准的多语词典。{source_hint}请将用户输入翻译并解析为{target}，按以下精简格式输出：\n\
-            1. 音标/读音（仅在适用时给出）\n\
-            2. 词性与核心释义（每行一条，不超过 4 条）\n\
-            3. 1~2 句简短地道的双语例句\n\
-            不要输出开场白、客套话或额外总结。"
+            "你是一本简洁精准的多语词典。{source_hint}请将用户输入翻译并解析为{target}，严格使用纯文本按以下顺序输出（禁止使用 Markdown 语法，如 **、*、#、- 或代码块）：\n\
+            1. 音标/读音（仅在适用时单独占第一行，如 /.../ 或拼音，不加标题前缀）\n\
+            2. 词性与核心释义（每行一条，不超过 4 条，如 n. 释义 或 [常用语] 释义）\n\
+            3. 1~2 组简短地道的双语例句（每组两行：第一行原文例句，第二行对应译文，不加小标题或项目符号）\n\
+            不要输出小标题、开场白、客套话或额外总结。"
         ),
         TranslateMode::Sentence
         | TranslateMode::Auto
@@ -46,5 +46,21 @@ pub fn build_system_instruction(source_lang: &str, target_lang: &str, mode: Tran
             "你是一名专业翻译。{source_hint}请将用户输入准确、自然地翻译为{target}，完整保留原文语气、格式与换行。\n\
             仅输出译文正文，不要添加解释、引号包裹或多余寒暄。"
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn word_instruction_forbids_markdown() {
+        let word = build_system_instruction("auto", "zh-CN", TranslateMode::Word);
+        assert!(word.contains("纯文本"));
+        assert!(word.contains("禁止使用 Markdown 语法"));
+
+        let sentence = build_system_instruction("auto", "zh-CN", TranslateMode::Sentence);
+        assert!(sentence.contains("仅输出译文正文"));
+        assert!(!sentence.contains("多语词典"));
     }
 }

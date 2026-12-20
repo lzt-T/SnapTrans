@@ -21,10 +21,12 @@ import {
 } from '@/components/ui/select';
 import { getTargetLanguages } from '@/constants/languages';
 import WaveformCanvas from '@/pages/voice/WaveformCanvas';
-import { useVoiceTranslate } from '@/pages/voice/useVoiceTranslate';
+import { useVoiceTranslate, type VoiceStatus } from '@/pages/voice/useVoiceTranslate';
 
 interface VoicePageProps {
   onOpenSettings: () => void;
+  /** 录音会话状态变更回调，用于同步顶部导航栏活跃指示点 */
+  onStatusChange?: (status: VoiceStatus) => void;
 }
 
 /** 格式化录音时长为等宽 MM:SS */
@@ -35,7 +37,7 @@ function formatElapsed(seconds: number): string {
 }
 
 /** 实时录音翻译页面：极简墨白一体台承载双语字幕流 + 底部悬浮单色声波控制岛 */
-export default function VoicePage({ onOpenSettings }: VoicePageProps) {
+export default function VoicePage({ onOpenSettings, onStatusChange }: VoicePageProps) {
   const { t } = useTranslation();
   const targetLanguages = getTargetLanguages();
   const {
@@ -66,6 +68,17 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [items]);
+
+  /** 将录音状态同步给顶栏，确保切换标签页后仍可感知后台工作状态 */
+  useEffect(() => {
+    onStatusChange?.(status);
+  }, [status, onStatusChange]);
+
+  useEffect(() => {
+    return () => {
+      onStatusChange?.('idle');
+    };
+  }, [onStatusChange]);
 
   return (
     <div className="mx-auto flex h-full w-full max-w-4xl flex-col gap-3 px-3 pb-4 pt-2 sm:px-6 sm:pb-6 sm:pt-3">

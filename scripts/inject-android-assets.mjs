@@ -6,7 +6,8 @@
  * 4. 复制 UniFFI/JNA Release ProGuard 规则 proguard-snaptrans-ffi.pro 至 gen/android/app/
  * 5. 将 AndroidManifest.process-text.snippet.xml 合并进 AndroidManifest.xml
  * 6. 幂等声明录音与音频设置权限及可选麦克风硬件特性
- * 7. 若提供 ANDROID_KEYSTORE_PATH 环境变量，为 build.gradle.kts 写入 release 签名配置
+ * 7. 同步 src-tauri/icons/android 图标资源至 res/ 并清理 Tauri 默认矢量图标
+ * 8. 若提供 ANDROID_KEYSTORE_PATH 环境变量，为 build.gradle.kts 写入 release 签名配置
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -120,6 +121,28 @@ function ensureJnaDependency(gradlePath) {
   console.log('[SnapTrans] 已为 build.gradle.kts 注入 JNA 依赖');
 }
 
+/** 幂等同步 Android 应用图标资源，并清理 tauri android init 遗留的默认矢量图标 */
+export function syncAndroidIcons(iconsAndroidDir, genAndroidResDir) {
+  if (!fs.existsSync(iconsAndroidDir)) {
+    throw new Error(`未找到 Android 图标源目录：${iconsAndroidDir}`);
+  }
+
+  copyDirRecursive(iconsAndroidDir, genAndroidResDir);
+
+  // 删除 Tauri 默认模板生成的矢量图标，避免与 mipmap 位图及 color 背景冲突
+  const legacyVectors = [
+    path.join(genAndroidResDir, 'drawable', 'ic_launcher_background.xml'),
+    path.join(genAndroidResDir, 'drawable-v24', 'ic_launcher_foreground.xml'),
+  ];
+  for (const filePath of legacyVectors) {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  }
+
+  console.log('[SnapTrans] 已同步 Android 应用图标资源至 res/');
+}
+
 /** 幂等为 build.gradle.kts 配置 release 签名（仅在 CI 提供 keystore 路径时生效） */
 function configureReleaseSigning(gradlePath) {
   const keystorePath = process.env.ANDROID_KEYSTORE_PATH;
@@ -204,6 +227,8 @@ function main() {
   const javaDir = path.join(genAndroidMain, 'java');
   const resDir = path.join(genAndroidMain, 'res', 'values');
   const resZhDir = path.join(genAndroidMain, 'res', 'values-zh');
+  const genAndroidResDir = path.join(genAndroidMain, 'res');
+  const iconsAndroidDir = path.join(repoRoot, 'apps', 'tauri-app', 'src-tauri', 'icons', 'android');
 
   fs.mkdirSync(jniDir, { recursive: true });
   fs.mkdirSync(javaDir, { recursive: true });
@@ -226,6 +251,7 @@ function main() {
   if (fs.existsSync(stringsZhSrcPath)) {
     fs.copyFileSync(stringsZhSrcPath, path.join(resZhDir, 'strings-snaptrans.xml'));
   }
+  syncAndroidIcons(iconsAndroidDir, genAndroidResDir);
   if (fs.existsSync(proguardSrcPath)) {
     fs.copyFileSync(proguardSrcPath, path.join(genAndroidAppDir, 'proguard-snaptrans-ffi.pro'));
     console.log('[SnapTrans] 已同步 proguard-snaptrans-ffi.pro');

@@ -22,7 +22,7 @@ SnapTrans 是一款覆盖 Windows / macOS / Linux / Android / iOS 的高性能�
 
 ## Operating Context
 
-- **桌面端主界面与多窗口（Tauri 2.0 + React 19，单构建多视图 `?view=main | capture | popup`）**：包含词句翻译、实时语音、历史与生词本三个主视图，以及全局设置与更新弹窗；系统托盘低内存驻留，支持自定义全局热键（默认 `Alt+S` / `Alt+Q`）拉起全屏冻结遮罩框选截图、松手即译，并在独立紧凑浮窗中提供原图边缘采色擦除重绘与文本对照双视图及置顶。
+- **桌面端主界面与多窗口（Tauri 2.0 + React 19，单构建多视图 `?view=main | capture | popup`）**：包含词句翻译、实时语音、历史与生词本三个主视图，以及全局设置与更新弹窗；系统托盘低内存驻留，支持自定义全局热键（默认 `F2` / `Alt+Q`）拉起全屏冻结遮罩框选截图、松手即译，并在独立紧凑浮窗中提供原图边缘采色擦除重绘与文本对照双视图及置顶。
 - **实时语音翻译（五端通用）**：Web Audio 16kHz PCM 采集、轻量实时声波反馈、双语滚动字幕、默认关闭的可选 24kHz 译文语音播报与历史归档。
 - **移动端划词扩展**：Android `ACTION_PROCESS_TEXT` 透明轻量浮窗（零 WebView）与 iOS SwiftUI Share Extension（通过 App Group `group.com.snaptrans.app` 共享配置与本地记录）；移动端主 App 复用 Tauri WebView 界面并适配安全区。
 - **词句识别与本地沉淀**：支持多语种互译，自动区分单词/短语（输出音标、词性释义与例句）与句子（自然译文），也可手动切换「智能 / 词典 / 句子」模式；所有历史与星标生词本通过本地 SQLite WAL 持久化并支持搜索、回填与清理。

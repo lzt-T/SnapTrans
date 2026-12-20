@@ -81,7 +81,7 @@ pub struct HistoryRecord {
 /// 默认界面语言偏好（跟随系统）
 pub const DEFAULT_LANGUAGE: &str = "system";
 /// 默认全局截图翻译快捷键
-pub const DEFAULT_SHORTCUT_SCREENSHOT: &str = "Alt+S";
+pub const DEFAULT_SHORTCUT_SCREENSHOT: &str = "F2";
 /// 默认全局呼出主窗口快捷键
 pub const DEFAULT_SHORTCUT_TOGGLE_MAIN: &str = "Alt+Q";
 

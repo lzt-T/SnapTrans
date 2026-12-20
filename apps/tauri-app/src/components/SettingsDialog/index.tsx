@@ -29,13 +29,17 @@ import {
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import type { AppLanguage, AppSettings } from '@/types/translate';
+import { isIosPlatform, isMobilePlatform } from '@/utils/platform';
 
 interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
 }
 
-/** 将浏览器按键事件格式化为 Tauri 全局快捷键字符串（如 Alt+S、Ctrl+Shift+A） */
+/** 允许不搭配修饰键单独录制的功能键（如 F1–F24、PrintScreen） */
+const STANDALONE_SHORTCUT_KEY = /^(?:F(?:[1-9]|1\d|2[0-4])|PrintScreen)$/;
+
+/** 将浏览器按键事件格式化为 Tauri 全局快捷键字符串（如 Alt+S、Ctrl+Shift+A、F2） */
 function formatShortcutEvent(event: ReactKeyboardEvent<HTMLInputElement>): string | null {
   if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) {
     return null;
@@ -47,11 +51,11 @@ function formatShortcutEvent(event: ReactKeyboardEvent<HTMLInputElement>): strin
   if (event.shiftKey) modifiers.push('Shift');
   if (event.metaKey) modifiers.push('Super');
 
+  const rawKey = event.key.length === 1 ? event.key.toUpperCase() : event.key;
   if (modifiers.length === 0) {
-    return null;
+    return STANDALONE_SHORTCUT_KEY.test(rawKey) ? rawKey : null;
   }
 
-  const rawKey = event.key.length === 1 ? event.key.toUpperCase() : event.key;
   return [...modifiers, rawKey].join('+');
 }
 
@@ -67,6 +71,8 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [showKey, setShowKey] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const isMobile = isMobilePlatform();
+  const isIos = isIosPlatform();
 
   const geminiModels = getGeminiModels();
   const targetLanguages = getTargetLanguages();
@@ -188,49 +194,51 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             </div>
           </div>
 
-          {/* 全局快捷键 */}
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
-              {t('settings.shortcutsLabel')}
-            </span>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="shortcut-screenshot"
-                  className="text-[11px] text-[var(--color-ink-muted)]"
-                >
-                  {t('settings.shortcutScreenshotLabel')}
-                </label>
-                <input
-                  id="shortcut-screenshot"
-                  type="text"
-                  readOnly
-                  value={draft.shortcutScreenshot}
-                  onKeyDown={handleShortcutKeyDown('shortcutScreenshot')}
-                  placeholder={t('settings.shortcutUnsetPlaceholder')}
-                  className="w-full cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-center text-xs font-medium text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-ink)] focus:bg-[var(--color-surface)]"
-                />
-              </div>
+          {/* 全局快捷键（仅桌面端展示，移动端不支持全局组合键与桌面截图） */}
+          {!isMobile && (
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
+                {t('settings.shortcutsLabel')}
+              </span>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="shortcut-screenshot"
+                    className="text-[11px] text-[var(--color-ink-muted)]"
+                  >
+                    {t('settings.shortcutScreenshotLabel')}
+                  </label>
+                  <input
+                    id="shortcut-screenshot"
+                    type="text"
+                    readOnly
+                    value={draft.shortcutScreenshot}
+                    onKeyDown={handleShortcutKeyDown('shortcutScreenshot')}
+                    placeholder={t('settings.shortcutUnsetPlaceholder')}
+                    className="w-full cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-center text-xs font-medium text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-ink)] focus:bg-[var(--color-surface)]"
+                  />
+                </div>
 
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="shortcut-toggle-main"
-                  className="text-[11px] text-[var(--color-ink-muted)]"
-                >
-                  {t('settings.shortcutToggleMainLabel')}
-                </label>
-                <input
-                  id="shortcut-toggle-main"
-                  type="text"
-                  readOnly
-                  value={draft.shortcutToggleMain}
-                  onKeyDown={handleShortcutKeyDown('shortcutToggleMain')}
-                  placeholder={t('settings.shortcutUnsetPlaceholder')}
-                  className="w-full cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-center text-xs font-medium text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-ink)] focus:bg-[var(--color-surface)]"
-                />
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="shortcut-toggle-main"
+                    className="text-[11px] text-[var(--color-ink-muted)]"
+                  >
+                    {t('settings.shortcutToggleMainLabel')}
+                  </label>
+                  <input
+                    id="shortcut-toggle-main"
+                    type="text"
+                    readOnly
+                    value={draft.shortcutToggleMain}
+                    onKeyDown={handleShortcutKeyDown('shortcutToggleMain')}
+                    placeholder={t('settings.shortcutUnsetPlaceholder')}
+                    className="w-full cursor-pointer rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-center text-xs font-medium text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-ink)] focus:bg-[var(--color-surface)]"
+                  />
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* 翻译偏好 */}
           <div className="flex flex-col gap-2">
@@ -358,50 +366,52 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             </div>
           </div>
 
-          {/* 软件更新 */}
-          <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex flex-col">
-                <span className="text-xs font-medium text-[var(--color-ink)]">
-                  {t('settings.updatesTitle')}
-                </span>
-                <span className="mt-0.5 text-[11px] text-[var(--color-ink-muted)]">
-                  {updateSnapshot.currentVersion
-                    ? t('settings.currentVersion', { version: updateSnapshot.currentVersion })
-                    : t('settings.autoCheckHint')}
-                  {updateSnapshot.availableVersion && hasAvailableUpdate
-                    ? t('settings.newVersionSuffix', { version: updateSnapshot.availableVersion })
-                    : ''}
-                </span>
+          {/* 软件更新（iOS 遵循 App Store 分发，不展示应用内自更新） */}
+          {!isIos && (
+            <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-col">
+                  <span className="text-xs font-medium text-[var(--color-ink)]">
+                    {t('settings.updatesTitle')}
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-[var(--color-ink-muted)]">
+                    {updateSnapshot.currentVersion
+                      ? t('settings.currentVersion', { version: updateSnapshot.currentVersion })
+                      : t('settings.autoCheckHint')}
+                    {updateSnapshot.availableVersion && hasAvailableUpdate
+                      ? t('settings.newVersionSuffix', { version: updateSnapshot.availableVersion })
+                      : ''}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isCheckingUpdate}
+                  onClick={() => void handleCheckUpdate()}
+                >
+                  {isCheckingUpdate && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {hasAvailableUpdate ? t('settings.viewNewVersion') : t('settings.checkUpdates')}
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isCheckingUpdate}
-                onClick={() => void handleCheckUpdate()}
-              >
-                {isCheckingUpdate && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {hasAvailableUpdate ? t('settings.viewNewVersion') : t('settings.checkUpdates')}
-              </Button>
-            </div>
 
-            <div className="flex items-center justify-between pt-1 text-xs text-[var(--color-ink-secondary)]">
-              <label htmlFor="auto-check-updates" className="cursor-pointer">
-                {t('settings.autoCheckUpdatesLabel')}
-              </label>
-              <Switch
-                id="auto-check-updates"
-                checked={draft.autoCheckUpdates}
-                onCheckedChange={(checked) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    autoCheckUpdates: checked,
-                  }))
-                }
-              />
+              <div className="flex items-center justify-between pt-1 text-xs text-[var(--color-ink-secondary)]">
+                <label htmlFor="auto-check-updates" className="cursor-pointer">
+                  {t('settings.autoCheckUpdatesLabel')}
+                </label>
+                <Switch
+                  id="auto-check-updates"
+                  checked={draft.autoCheckUpdates}
+                  onCheckedChange={(checked) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      autoCheckUpdates: checked,
+                    }))
+                  }
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <DialogFooter>

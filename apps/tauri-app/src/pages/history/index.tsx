@@ -1,10 +1,14 @@
+import { useState } from 'react';
 import { Copy, Download, Loader2, Search, Star, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import ConfirmDialog from '@/components/ui/confirm-dialog';
 import { getLanguageLabel, getModeLabel } from '@/constants/languages';
 import { getCurrentLocale } from '@/i18n';
 import { useHistory, type HistoryModeFilter } from '@/pages/history/useHistory';
+import { stripMarkdownSyntax } from '@/pages/translate/utils';
 import type { HistoryRecord } from '@/types/translate';
+import { isMobilePlatform } from '@/utils/platform';
 
 interface HistoryPageProps {
   /** 点击记录卡片后回填到翻译页 */
@@ -29,6 +33,11 @@ function formatTime(iso: string): string {
 /** 历史记录与收藏页面：一体化墨白容器内的细线紧凑列表流 */
 export default function HistoryPage({ onRestore }: HistoryPageProps) {
   const { t } = useTranslation();
+  const isMobile = isMobilePlatform();
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const visibleModeFilters = isMobile
+    ? MODE_FILTER_CODES.filter((code) => code !== 'screenshot')
+    : MODE_FILTER_CODES;
   const {
     records,
     totalLoaded,
@@ -112,7 +121,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                   type="button"
                   variant="outline"
                   size="xs"
-                  onClick={() => handleExportFavorites('md')}
+                  onClick={() => void handleExportFavorites('md')}
                   title={t('history.exportTitle')}
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -123,7 +132,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
               {!onlyFavorites && totalLoaded > 0 && (
                 <button
                   type="button"
-                  onClick={() => void handleClearUnstarred()}
+                  onClick={() => setConfirmClearOpen(true)}
                   title={t('history.clearUnstarredTitle')}
                   className="shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
                 >
@@ -140,7 +149,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
               role="group"
               aria-label={t('history.modeFilterAria')}
             >
-              {MODE_FILTER_CODES.map((value) => {
+              {visibleModeFilters.map((value) => {
                 const active = modeFilter === value;
                 const label = value === 'all' ? t('common.all') : getModeLabel(value);
                 return (
@@ -185,7 +194,11 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                     : t('history.emptyAll')}
               </p>
               <p className="text-xs text-[var(--color-ink-muted)]">
-                {onlyFavorites ? t('history.emptyFavoritesHint') : t('history.emptyAllHint')}
+                {onlyFavorites
+                  ? isMobile
+                    ? t('history.emptyFavoritesHintMobile')
+                    : t('history.emptyFavoritesHint')
+                  : t('history.emptyAllHint')}
               </p>
             </div>
           ) : (
@@ -216,7 +229,9 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                         {item.sourceText}
                       </p>
                       <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-xs leading-relaxed text-[var(--color-ink-secondary)]">
-                        {item.translatedText}
+                        {item.mode === 'word'
+                          ? stripMarkdownSyntax(item.translatedText)
+                          : item.translatedText}
                       </p>
                     </div>
 
@@ -265,6 +280,19 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title={t('history.clearConfirmTitle')}
+        description={t('history.clearConfirmDescription')}
+        confirmLabel={t('history.clearConfirmAction')}
+        destructive
+        onCancel={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          setConfirmClearOpen(false);
+          void handleClearUnstarred();
+        }}
+      />
     </div>
   );
 }

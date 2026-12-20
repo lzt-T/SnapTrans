@@ -63,6 +63,11 @@ export function formatFavoritesCsv(records: HistoryRecord[]): string {
   return `\uFEFF${[header, ...rows].join('\r\n')}`;
 }
 
+import { shareNativeText } from '@/utils/platform';
+
+/** 导出文本结果类型 */
+export type ExportTextOutcome = 'downloaded' | 'shared' | 'copied' | 'cancelled';
+
 /** 触发浏览器/WebView 下载纯文本文件并及时回收临时 URL */
 export function downloadTextFile(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
@@ -74,4 +79,36 @@ export function downloadTextFile(filename: string, content: string, mimeType: st
   anchor.click();
   document.body.removeChild(anchor);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** 跨端导出文本：桌面端走文件下载，移动端依次尝试原生分享、Web Share 与剪贴板复制 */
+export async function exportTextFile(
+  filename: string,
+  content: string,
+  mimeType: string,
+  isMobile: boolean,
+): Promise<ExportTextOutcome> {
+  if (!isMobile) {
+    downloadTextFile(filename, content, mimeType);
+    return 'downloaded';
+  }
+
+  if (shareNativeText(filename, content)) {
+    return 'shared';
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: filename, text: content });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+      // 不支持或被拦截时回退至剪贴板复制
+    }
+  }
+
+  await navigator.clipboard.writeText(content);
+  return 'copied';
 }

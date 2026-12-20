@@ -34,6 +34,8 @@ pub struct FfiSettings {
     pub gemini_model: String,
     /// 界面语言偏好（`"system"` / `"zh-CN"` / `"en"`）
     pub language: String,
+    /// 外观主题偏好（`"system"` / `"light"` / `"dark"`）
+    pub theme: String,
 }
 
 /// 单次划词翻译完成后的返回结果
@@ -108,6 +110,7 @@ impl SnapTransClient {
             default_target_lang: settings.default_target_lang,
             gemini_model: settings.gemini_model,
             language: settings.language,
+            theme: settings.theme,
         })
     }
 
@@ -242,6 +245,7 @@ mod tests {
         let settings = client.get_settings().unwrap();
         assert!(!settings.has_api_key);
         assert_eq!(settings.language, "system");
+        assert_eq!(settings.theme, "system");
 
         assert_eq!(client.detect_mode("serendipity".to_string()), "word");
         assert_eq!(
@@ -252,8 +256,11 @@ mod tests {
         let storage = Storage::open(&db_path).unwrap();
         let mut s = storage.get_settings().unwrap();
         s.language = "en".to_string();
+        s.theme = "dark".to_string();
         storage.save_settings(&s).unwrap();
-        assert_eq!(client.get_settings().unwrap().language, "en");
+        let updated_settings = client.get_settings().unwrap();
+        assert_eq!(updated_settings.language, "en");
+        assert_eq!(updated_settings.theme, "dark");
 
         let errors_en = Arc::new(Mutex::new(Vec::new()));
         let cb_en = Box::new(RecordingCallback {

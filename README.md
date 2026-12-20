@@ -12,7 +12,7 @@
 - [x] **词 / 句自动识别**：自动区分单词/短语（输出音标、词性释义与例句）与句子（自然译出正文），也可手动切换「智能 / 词典 / 句子」模式
 - [x] **历史记录与生词本**：本地 SQLite 持久化存储，支持防抖搜索、星标收藏、回填重试与清空未收藏记录
 - [x] **个性化设置**：本地保存 Gemini API Key、翻译风格（`gemini-4-hydrogen` / `gemini-3.5-flash-lite` / `gemini-4-neon`）、默认目标语言及浅色 / 深色 / 跟随系统主题
-- [x] **桌面截图翻译（Phase 2）**：系统托盘低内存驻留（关窗销毁 WebView）、可自定义全局热键（默认 `Alt+S` / `Alt+Q`）、多屏高 DPI 比例裁剪、松手即译、模型无关段落级 `TranslatedBlock` 翻译（首版接入 Gemini），以及支持 100% 不透明边缘采色擦除 + 像素外扩吃残字 + 全局同级字号对齐 / 文本对照双视图与置顶的独立紧凑浮窗
+- [x] **桌面截图翻译（Phase 2）**：系统托盘低内存驻留（关窗销毁 WebView）、可自定义全局热键（默认 `F2` / `Alt+Q`）、多屏高 DPI 比例裁剪、松手即译、模型无关段落级 `TranslatedBlock` 翻译（首版接入 Gemini），以及支持 100% 不透明边缘采色擦除 + 像素外扩吃残字 + 全局同级字号对齐 / 文本对照双视图与置顶的独立紧凑浮窗
 - [x] **实时录音翻译（Phase 3）**：五端通用 Web Audio 16kHz PCM 采集、轻量 Canvas 实时声波、基于 Gemini 4 Live Translate WebSocket 的双语滚动字幕、默认关闭的可选 24kHz 译文语音播报与历史归档
 - [x] **移动端划词翻译（Phase 4）**：`snaptrans-ffi`（UniFFI）直调纯 Rust 核心、SQLite WAL 并发共享、Android `ACTION_PROCESS_TEXT` 轻量透明浮窗（零 WebView）与 NDK 交叉编译脚本、iOS Share Extension SwiftUI 源码与 App Group 共享方案（待真机/模拟器联调验收）
 

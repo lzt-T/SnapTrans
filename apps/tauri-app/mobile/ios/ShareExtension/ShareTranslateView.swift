@@ -108,6 +108,7 @@ struct ShareTranslateView: View {
     @State private var isFavorite = false
     @State private var copied = false
     @State private var client: SnapTransClient?
+    @State private var preferredScheme: ColorScheme?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -122,10 +123,10 @@ struct ShareTranslateView: View {
                         .font(.system(size: 15, weight: .semibold))
                     Text(modeLabel)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.indigo)
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
-                        .background(Color.indigo.opacity(0.12), in: Capsule())
+                        .background(Color(.tertiarySystemFill), in: Capsule())
 
                     Spacer()
 
@@ -192,6 +193,7 @@ struct ShareTranslateView: View {
                             .font(.system(size: 13, weight: .medium))
                     }
                     .buttonStyle(.bordered)
+                    .tint(isFavorite ? .orange : .primary)
                     .disabled(historyId == nil)
 
                     Button {
@@ -200,9 +202,10 @@ struct ShareTranslateView: View {
                     } label: {
                         Label(copied ? strings.copied : strings.copy, systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color(.systemBackground))
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.indigo)
+                    .tint(Color.primary)
                     .disabled(translatedText.isEmpty)
                 }
             }
@@ -211,6 +214,7 @@ struct ShareTranslateView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 16)
         }
+        .preferredColorScheme(preferredScheme)
         .onAppear(perform: setupAndTranslate)
     }
 
@@ -228,6 +232,13 @@ struct ShareTranslateView: View {
                     client = created
                     let resolved = ShareStrings.resolve(settings.language)
                     strings = resolved
+                    preferredScheme = {
+                        switch settings.theme.trimmingCharacters(in: .whitespacesAndNewlines) {
+                        case "dark": return .dark
+                        case "light": return .light
+                        default: return nil
+                        }
+                    }()
                     targetLang = settings.defaultTargetLang.isEmpty
                         ? (resolved.isZh ? "zh-CN" : "en")
                         : settings.defaultTargetLang

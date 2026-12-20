@@ -1,9 +1,30 @@
+/** Android 原生 WebView 注入桥接接口 */
+interface SnapTransAndroidBridge {
+  setSystemBarTheme?: (isDark: boolean) => void;
+  readClipboardText?: () => string;
+  shareText?: (title: string, content: string) => void;
+}
+
+declare global {
+  interface Window {
+    SnapTransAndroid?: SnapTransAndroidBridge;
+  }
+}
+
 /** 同步判断当前是否运行在移动平台（Android / iOS / iPadOS），避免异步探测导致首帧按钮闪烁 */
 export function isMobilePlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
   // 兼容 iPadOS 13+ 默认伪装为 Macintosh 的桌面级 User-Agent
+  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+}
+
+/** 判断当前是否运行在 iOS / iPadOS 平台 */
+export function isIosPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
   return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
 }
 
@@ -16,4 +37,39 @@ export function isMacPlatform(): boolean {
 /** 获取当前平台的翻译提交快捷键展示文本 */
 export function getSubmitShortcutLabel(): string {
   return isMacPlatform() ? '⌘↩' : 'Ctrl+Enter';
+}
+
+/** 将应用当前深浅主题同步给 Android 原生状态栏与导航栏 */
+export function syncNativeSystemBarTheme(isDark: boolean): void {
+  try {
+    window.SnapTransAndroid?.setSystemBarTheme?.(isDark);
+  } catch {
+    // 非 Android 环境或旧壳忽略
+  }
+}
+
+/** 读取剪贴板纯文本，Android 优先尝试原生桥接以规避 WebView 权限拦截 */
+export async function readClipboardTextWithFallback(): Promise<string> {
+  if (typeof window !== 'undefined' && window.SnapTransAndroid?.readClipboardText) {
+    try {
+      const nativeText = window.SnapTransAndroid.readClipboardText();
+      if (nativeText) return nativeText;
+    } catch {
+      // 原生桥接异常时继续尝试 Web 标准剪贴板 API
+    }
+  }
+  return navigator.clipboard.readText();
+}
+
+/** 调用 Android 原生系统分享面板，成功触发返回 true */
+export function shareNativeText(title: string, text: string): boolean {
+  if (typeof window === 'undefined' || !window.SnapTransAndroid?.shareText) {
+    return false;
+  }
+  try {
+    window.SnapTransAndroid.shareText(title, text);
+    return true;
+  } catch {
+    return false;
+  }
 }

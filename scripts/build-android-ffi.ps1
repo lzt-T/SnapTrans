@@ -86,6 +86,20 @@ if (Test-Path $GenAndroidMain) {
         Write-Host "[SnapTrans] 已同步 proguard-snaptrans-ffi.pro" -ForegroundColor Green
     }
 
+    # 同步 Android 应用图标资源并清理 tauri android init 遗留的默认矢量图标
+    $IconsAndroidSrc = Join-Path $RepoRoot "apps\tauri-app\src-tauri\icons\android"
+    $GenAndroidRes = Join-Path $GenAndroidMain "res"
+    if (Test-Path $IconsAndroidSrc) {
+        Copy-Item -Recurse -Force (Join-Path $IconsAndroidSrc "*") $GenAndroidRes
+        foreach ($legacy in @(
+            (Join-Path $GenAndroidRes "drawable\ic_launcher_background.xml"),
+            (Join-Path $GenAndroidRes "drawable-v24\ic_launcher_foreground.xml")
+        )) {
+            if (Test-Path $legacy) { Remove-Item -Force $legacy }
+        }
+        Write-Host "[SnapTrans] 已同步 Android 应用图标资源至 res/" -ForegroundColor Green
+    }
+
     Write-Host "[SnapTrans] 已同步至 gen/android。请确认已将 AndroidManifest.process-text.snippet.xml 合并进 AndroidManifest.xml。" -ForegroundColor Green
 } else {
     Write-Host "[SnapTrans] 提示：尚未检测到 gen/android，请先执行 'cd apps/tauri-app && pnpm tauri android init' 后重跑本脚本。" -ForegroundColor Yellow

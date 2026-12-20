@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
-  downloadTextFile,
+  exportTextFile,
   formatExportDate,
   formatFavoritesCsv,
   formatFavoritesMarkdown,
@@ -14,6 +14,7 @@ import {
   toggleFavorite,
 } from '@/services/translateService';
 import type { HistoryRecord } from '@/types/translate';
+import { isMobilePlatform } from '@/utils/platform';
 
 export type HistoryModeFilter = 'all' | 'word' | 'sentence' | 'screenshot' | 'voice';
 
@@ -106,31 +107,42 @@ export function useHistory() {
     }
   };
 
-  /** 导出当前可见收藏条目为 Markdown 或 CSV（UTF-8 BOM） */
-  const handleExportFavorites = (format: 'md' | 'csv') => {
+  /** 导出当前可见收藏条目为 Markdown 或 CSV（移动端优先走系统分享或复制） */
+  const handleExportFavorites = async (format: 'md' | 'csv') => {
     if (filteredRecords.length === 0) {
       toast.info(t('history.noFavoritesToExport'));
       return;
     }
+    const isMobile = isMobilePlatform();
     const dateSlug = formatExportDate();
+    const isCsv = format === 'csv';
+    const filename = isCsv
+      ? `snaptrans-favorites-${dateSlug}.csv`
+      : `snaptrans-favorites-${dateSlug}.md`;
+    const content = isCsv
+      ? formatFavoritesCsv(filteredRecords)
+      : formatFavoritesMarkdown(filteredRecords);
+    const mimeType = isCsv ? 'text/csv;charset=utf-8' : 'text/markdown;charset=utf-8';
+
     try {
-      if (format === 'csv') {
-        downloadTextFile(
-          `snaptrans-favorites-${dateSlug}.csv`,
-          formatFavoritesCsv(filteredRecords),
-          'text/csv;charset=utf-8',
-        );
+      const outcome = await exportTextFile(filename, content, mimeType, isMobile);
+      if (outcome === 'cancelled') return;
+
+      if (outcome === 'shared') {
+        toast.success(t('history.exportedShared', { count: filteredRecords.length }));
+        return;
+      }
+      if (outcome === 'copied') {
+        toast.success(t('history.exportedCopied', { count: filteredRecords.length }));
+        return;
+      }
+      if (isCsv) {
         toast.success(t('history.exportedCsv', { count: filteredRecords.length }));
       } else {
-        downloadTextFile(
-          `snaptrans-favorites-${dateSlug}.md`,
-          formatFavoritesMarkdown(filteredRecords),
-          'text/markdown;charset=utf-8',
-        );
         toast.success(t('history.exportedMarkdown', { count: filteredRecords.length }), {
           action: {
             label: t('history.alsoExportCsv'),
-            onClick: () => handleExportFavorites('csv'),
+            onClick: () => void handleExportFavorites('csv'),
           },
         });
       }

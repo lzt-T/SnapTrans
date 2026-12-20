@@ -25,6 +25,8 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import uniffi.snaptrans_ffi.FfiStreamCallback
 import uniffi.snaptrans_ffi.SnapTransClient
 import java.io.File
@@ -159,6 +161,11 @@ class ProcessTextActivity : Activity() {
     private lateinit var copyBtn: Button
     private lateinit var openAppBtn: Button
     private lateinit var languageSpinner: Spinner
+    private lateinit var cardView: LinearLayout
+    private lateinit var titleView: TextView
+    private lateinit var closeBtnView: TextView
+    private lateinit var sourceView: TextView
+    private var isPopupDark: Boolean = false
     private var targetLangCode = "zh-CN"
     private var isSpinnerReady = false
     private var hasApiKey = false
@@ -176,10 +183,8 @@ class ProcessTextActivity : Activity() {
             }
             sourceText = selected
 
-            val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-
-            setContentView(buildPopupView(isDark))
+            isPopupDark = resolvePopupDark("system")
+            setContentView(buildPopupView(isPopupDark))
             initAndTranslate()
         } catch (t: Throwable) {
             val detail = formatErrorSummary(t)
@@ -212,6 +217,113 @@ class ProcessTextActivity : Activity() {
         return "${t::class.java.simpleName}: $msg"
     }
 
+    /** 根据应用主题偏好解析浮窗是否使用深色模式 */
+    private fun resolvePopupDark(themePref: String?): Boolean {
+        return when (themePref?.trim()) {
+            "dark" -> true
+            "light" -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+
+    /** 构建与浅/深主题匹配的极简墨白语言下拉适配器 */
+    private fun buildLanguageAdapter(isDark: Boolean): ArrayAdapter<String> {
+        val textPrimary = if (isDark) Color.parseColor("#F4F4F5") else Color.parseColor("#18181B")
+        val menuBg = if (isDark) Color.parseColor("#1C1C22") else Color.WHITE
+        val labels = strings.languages.map { it.second }
+        return object : ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_spinner_item,
+            labels
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = super.getView(position, convertView, parent) as TextView
+                view.setTextColor(textPrimary)
+                view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                return view
+            }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = super.getDropDownView(position, convertView, parent) as TextView
+                view.setTextColor(textPrimary)
+                view.setBackgroundColor(menuBg)
+                view.setPadding(dp(14), dp(10), dp(14), dp(10))
+                view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                return view
+            }
+        }
+    }
+
+    /** 应用极简墨白主题至浮窗所有元素 */
+    private fun applyPopupTheme(isDark: Boolean) {
+        isPopupDark = isDark
+        val cardBg = if (isDark) Color.parseColor("#1C1C22") else Color.WHITE
+        val cardStroke = if (isDark) Color.parseColor("#2E2E36") else Color.parseColor("#E5E5E0")
+        val textPrimary = if (isDark) Color.parseColor("#F4F4F5") else Color.parseColor("#18181B")
+        val textSecondary = if (isDark) Color.parseColor("#A1A1AA") else Color.parseColor("#52525B")
+        val subtleBg = if (isDark) Color.parseColor("#111115") else Color.parseColor("#F9F9F7")
+        val badgeBg = if (isDark) Color.parseColor("#23232A") else Color.parseColor("#EFEFE9")
+        val accentBg = if (isDark) Color.parseColor("#F4F4F5") else Color.parseColor("#18181B")
+        val accentFg = if (isDark) Color.parseColor("#111115") else Color.WHITE
+        val starFg = if (isDark) Color.parseColor("#F59E0B") else Color.parseColor("#D97706")
+
+        if (::cardView.isInitialized) {
+            cardView.background = GradientDrawable().apply {
+                setColor(cardBg)
+                setStroke(dp(1), cardStroke)
+                cornerRadius = dp(20).toFloat()
+            }
+        }
+        if (::titleView.isInitialized) titleView.setTextColor(textPrimary)
+        if (::closeBtnView.isInitialized) closeBtnView.setTextColor(textSecondary)
+        if (::statusBadge.isInitialized) {
+            statusBadge.setTextColor(textSecondary)
+            statusBadge.background = GradientDrawable().apply {
+                setColor(badgeBg)
+                cornerRadius = dp(8).toFloat()
+            }
+        }
+        if (::sourceView.isInitialized) {
+            sourceView.setTextColor(textSecondary)
+            sourceView.background = GradientDrawable().apply {
+                setColor(subtleBg)
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        if (::resultView.isInitialized) resultView.setTextColor(textPrimary)
+        if (::openAppBtn.isInitialized) {
+            openAppBtn.setTextColor(accentFg)
+            openAppBtn.background = GradientDrawable().apply {
+                setColor(accentBg)
+                cornerRadius = dp(10).toFloat()
+            }
+        }
+        if (::favoriteBtn.isInitialized) {
+            favoriteBtn.setTextColor(if (isFavorite) starFg else textPrimary)
+            favoriteBtn.background = GradientDrawable().apply {
+                setColor(badgeBg)
+                cornerRadius = dp(10).toFloat()
+            }
+        }
+        if (::copyBtn.isInitialized) {
+            copyBtn.setTextColor(accentFg)
+            copyBtn.background = GradientDrawable().apply {
+                setColor(accentBg)
+                cornerRadius = dp(10).toFloat()
+            }
+        }
+        if (::languageSpinner.isInitialized) {
+            isSpinnerReady = false
+            languageSpinner.adapter = buildLanguageAdapter(isDark)
+            val idx = strings.languages.indexOfFirst { it.first == targetLangCode }
+            if (idx >= 0) {
+                languageSpinner.setSelection(idx, false)
+            }
+            languageSpinner.post { isSpinnerReady = true }
+        }
+    }
+
     /** 应用新语言并刷新浮窗所有可见文本与语言下拉适配器（暂停监听避免重复翻译） */
     private fun applyPopupLanguage(pref: String) {
         strings = PopupStrings.resolve(pref)
@@ -222,11 +334,7 @@ class ProcessTextActivity : Activity() {
         }
         if (::languageSpinner.isInitialized) {
             isSpinnerReady = false
-            languageSpinner.adapter = ArrayAdapter(
-                this,
-                android.R.layout.simple_spinner_dropdown_item,
-                strings.languages.map { it.second }
-            )
+            languageSpinner.adapter = buildLanguageAdapter(isPopupDark)
             val idx = strings.languages.indexOfFirst { it.first == targetLangCode }
             if (idx >= 0) {
                 languageSpinner.setSelection(idx, false)
@@ -271,6 +379,7 @@ class ProcessTextActivity : Activity() {
                 }
 
                 runOnUiThread {
+                    applyPopupTheme(resolvePopupDark(settings.theme))
                     applyPopupLanguage(settings.language)
                     syncLanguageSpinner(targetLangCode)
                     if (!settings.hasApiKey) {
@@ -372,7 +481,10 @@ class ProcessTextActivity : Activity() {
                 val next = activeClient.toggleFavorite(id)
                 isFavorite = next
                 runOnUiThread {
+                    val starFg = if (isPopupDark) Color.parseColor("#F59E0B") else Color.parseColor("#D97706")
+                    val textPrimary = if (isPopupDark) Color.parseColor("#F4F4F5") else Color.parseColor("#18181B")
                     favoriteBtn.text = if (next) strings.favorited else strings.favorite
+                    favoriteBtn.setTextColor(if (next) starFg else textPrimary)
                     Toast.makeText(
                         this,
                         if (next) strings.addedToFavorites else strings.removedFromFavorites,
@@ -406,26 +518,25 @@ class ProcessTextActivity : Activity() {
         finish()
     }
 
-    /** 纯代码构建轻量底部圆角浮窗卡片 */
+    /** 纯代码构建极简墨白底部圆角浮窗卡片，并自动避让系统导航栏与手势条 */
     private fun buildPopupView(isDark: Boolean): View {
-        val cardBg = if (isDark) Color.parseColor("#18181B") else Color.WHITE
-        val textPrimary = if (isDark) Color.parseColor("#F4F4F5") else Color.parseColor("#18181B")
-        val textSecondary = if (isDark) Color.parseColor("#A1A1AA") else Color.parseColor("#71717A")
-        val subtleBg = if (isDark) Color.parseColor("#27272A") else Color.parseColor("#F4F4F5")
-        val accent = Color.parseColor("#4F46E5")
-
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#44000000"))
+            setBackgroundColor(Color.parseColor("#55000000"))
             setOnClickListener { finish() }
         }
 
-        val card = LinearLayout(this).apply {
+        // 消费系统状态栏、导航栏与挖孔区域安全边距，避免底部操作按钮贴边或被手势条遮挡
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+
+        cardView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(16))
-            background = GradientDrawable().apply {
-                setColor(cardBg)
-                cornerRadius = dp(24).toFloat()
-            }
             elevation = dp(12).toFloat()
             isClickable = true
         }
@@ -436,30 +547,20 @@ class ProcessTextActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val title = TextView(this).apply {
+        titleView = TextView(this).apply {
             text = "SnapTrans"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(textPrimary)
         }
 
         statusBadge = TextView(this).apply {
             text = strings.preparing
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(accent)
             setPadding(dp(8), dp(2), dp(8), dp(2))
-            background = GradientDrawable().apply {
-                setColor(if (isDark) Color.parseColor("#312E81") else Color.parseColor("#EEF2FF"))
-                cornerRadius = dp(10).toFloat()
-            }
         }
 
         languageSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@ProcessTextActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                strings.languages.map { it.second }
-            )
+            adapter = buildLanguageAdapter(isDark)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     if (!isSpinnerReady) return
@@ -473,35 +574,29 @@ class ProcessTextActivity : Activity() {
             }
         }
 
-        val closeBtn = TextView(this).apply {
+        closeBtnView = TextView(this).apply {
             text = "✕"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTextColor(textSecondary)
             setPadding(dp(10), dp(4), dp(4), dp(4))
             setOnClickListener { finish() }
         }
 
-        header.addView(title)
+        header.addView(titleView)
         header.addView(statusBadge, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = dp(8) })
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         header.addView(languageSpinner)
-        header.addView(closeBtn)
+        header.addView(closeBtnView)
 
         // 原文摘要
-        val sourceView = TextView(this).apply {
+        sourceView = TextView(this).apply {
             text = sourceText
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(textSecondary)
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                setColor(subtleBg)
-                cornerRadius = dp(12).toFloat()
-            }
         }
 
         // 流式译文展示区
@@ -510,7 +605,6 @@ class ProcessTextActivity : Activity() {
             text = ""
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setLineSpacing(dp(4).toFloat(), 1.1f)
-            setTextColor(textPrimary)
             setTextIsSelectable(true)
         }
         scrollView.addView(resultView)
@@ -519,11 +613,7 @@ class ProcessTextActivity : Activity() {
         openAppBtn = Button(this).apply {
             text = strings.openSettings
             visibility = View.GONE
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(accent)
-                cornerRadius = dp(20).toFloat()
-            }
+            isAllCaps = false
             setOnClickListener { openMainApp() }
         }
 
@@ -536,22 +626,12 @@ class ProcessTextActivity : Activity() {
             text = strings.favorite
             isEnabled = false
             isAllCaps = false
-            setTextColor(textPrimary)
-            background = GradientDrawable().apply {
-                setColor(subtleBg)
-                cornerRadius = dp(18).toFloat()
-            }
             setOnClickListener { toggleFavorite() }
         }
         copyBtn = Button(this).apply {
             text = strings.copyTranslation
             isEnabled = false
             isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(accent)
-                cornerRadius = dp(18).toFloat()
-            }
             setOnClickListener { copyResult() }
         }
         footer.addView(favoriteBtn, LinearLayout.LayoutParams(
@@ -561,26 +641,28 @@ class ProcessTextActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
         ))
 
-        card.addView(header)
-        card.addView(sourceView, LinearLayout.LayoutParams(
+        cardView.addView(header)
+        cardView.addView(sourceView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(12) })
-        card.addView(scrollView, LinearLayout.LayoutParams(
+        cardView.addView(scrollView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = dp(12); bottomMargin = dp(12) })
-        card.addView(openAppBtn, LinearLayout.LayoutParams(
+        cardView.addView(openAppBtn, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
         ).apply { bottomMargin = dp(8) })
-        card.addView(footer)
+        cardView.addView(footer)
 
         val cardParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             dp(360),
             Gravity.BOTTOM
         ).apply {
-            setMargins(dp(12), dp(24), dp(12), dp(18))
+            setMargins(dp(12), dp(24), dp(12), dp(16))
         }
-        root.addView(card, cardParams)
+        root.addView(cardView, cardParams)
+        applyPopupTheme(isDark)
+        ViewCompat.requestApplyInsets(root)
         return root
     }
 

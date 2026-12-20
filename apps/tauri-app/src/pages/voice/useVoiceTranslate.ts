@@ -36,6 +36,10 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
   const itemsRef = useRef<VoiceTranscriptItem[]>([]);
   const sessionReadyRef = useRef(false);
   const hasSyncedLangRef = useRef(false);
+  const prevDefaultTargetLangRef = useRef(settings.defaultTargetLang);
+  const targetLangRef = useRef(targetLang);
+  const historyIdRef = useRef<number | null>(null);
+  const statusRef = useRef<VoiceStatus>(status);
   const nextItemIdRef = useRef(1);
   const isStoppingRef = useRef(false);
 
@@ -81,6 +85,7 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     if (!src && !dst) return;
     try {
       const id = await saveVoiceHistory(src, dst, lang);
+      historyIdRef.current = id;
       setHistoryId(id);
       setIsFavorite(false);
     } catch {
@@ -175,6 +180,7 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     isStoppingRef.current = false;
     setErrorMessage('');
     setElapsedSec(0);
+    historyIdRef.current = null;
     setHistoryId(null);
     setIsFavorite(false);
     updateItems(() => []);
@@ -269,15 +275,37 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     updateItems(() => []);
     setErrorMessage('');
     setElapsedSec(0);
+    historyIdRef.current = null;
     setHistoryId(null);
     setIsFavorite(false);
   };
 
-  /** 首次读取设置时同步默认目标语言 */
+  /** 同步最新目标语言与录音状态到 ref，供卸载自动归档使用 */
   useEffect(() => {
-    if (!settingsLoaded || hasSyncedLangRef.current) return;
-    hasSyncedLangRef.current = true;
-    setTargetLang(settings.defaultTargetLang || 'zh-CN');
+    targetLangRef.current = targetLang;
+  }, [targetLang]);
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
+
+  /** 首次读取及后续设置变更时同步默认目标语言（录音进行中不覆盖当前会话语言） */
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    const nextLang = settings.defaultTargetLang || 'zh-CN';
+    if (!hasSyncedLangRef.current) {
+      hasSyncedLangRef.current = true;
+      prevDefaultTargetLangRef.current = settings.defaultTargetLang;
+      setTargetLang(nextLang);
+      return;
+    }
+
+    if (settings.defaultTargetLang !== prevDefaultTargetLangRef.current) {
+      prevDefaultTargetLangRef.current = settings.defaultTargetLang;
+      if (statusRef.current === 'idle') {
+        setTargetLang(nextLang);
+      }
+    }
   }, [settingsLoaded, settings.defaultTargetLang]);
 
   /** 录音计时器 */
@@ -289,7 +317,7 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     return () => window.clearInterval(timer);
   }, [status]);
 
-  /** 切换页面或卸载组件时强制释放麦克风、播报器与上游连接 */
+  /** 卸载组件时释放麦克风与上游连接，并自动归档尚未保存的有效字幕 */
   useEffect(() => {
     return () => {
       isStoppingRef.current = true;
@@ -299,6 +327,20 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
       playerRef.current?.dispose();
       playerRef.current = null;
       void stopVoiceSession();
+
+      if (historyIdRef.current === null) {
+        const src = itemsRef.current
+          .map((i) => i.source.trim())
+          .filter(Boolean)
+          .join('\n');
+        const dst = itemsRef.current
+          .map((i) => i.translation.trim())
+          .filter(Boolean)
+          .join('\n');
+        if (src || dst) {
+          void saveVoiceHistory(src, dst, targetLangRef.current).catch(() => undefined);
+        }
+      }
     };
   }, []);
 

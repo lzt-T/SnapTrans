@@ -9,6 +9,7 @@ import {
 } from '@/services/translateService';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import type { HistoryRecord, TranslateMode } from '@/types/translate';
+import { readClipboardTextWithFallback } from '@/utils/platform';
 
 interface UseTranslateOptions {
   /** 从历史记录回填的条目 */
@@ -17,6 +18,8 @@ interface UseTranslateOptions {
   onRestoredHandled: () => void;
   /** 需要引导打开设置弹窗的回调 */
   onOpenSettings: () => void;
+  /** 当前标签页是否可见（保活切换回来时静默刷新最近记录） */
+  isVisible?: boolean;
 }
 
 /** 封装词句翻译页面的交互流程、最近记录、粘贴即译、流式接收与竞态防护 */
@@ -24,6 +27,7 @@ export function useTranslate({
   restoredRecord,
   onRestoredHandled,
   onOpenSettings,
+  isVisible = true,
 }: UseTranslateOptions) {
   const { t } = useTranslation();
   const settings = useSettingsStore((s) => s.settings);
@@ -44,6 +48,8 @@ export function useTranslate({
 
   const requestSeqRef = useRef(0);
   const hasSyncedDefaultsRef = useRef(false);
+  const prevDefaultSourceLangRef = useRef(settings.defaultSourceLang);
+  const prevDefaultTargetLangRef = useRef(settings.defaultTargetLang);
 
   const hasApiKey = settings.geminiApiKey.trim().length > 0;
   const canTranslate = sourceText.trim().length > 0 && !isTranslating;
@@ -121,10 +127,10 @@ export function useTranslate({
     }
   };
 
-  /** 一键读取剪贴板并立即发起翻译 */
+  /** 一键读取剪贴板并立即发起翻译（Android 优先原生桥接兜底） */
   const handlePasteAndTranslate = async () => {
     try {
-      const text = await navigator.clipboard.readText();
+      const text = await readClipboardTextWithFallback();
       if (!text.trim()) {
         toast.info(t('translate.clipboardEmpty'));
         return;
@@ -214,18 +220,33 @@ export function useTranslate({
     }
   };
 
-  /** 首次读取到持久化设置时同步默认语种 */
+  /** 首次读取及后续设置变更时同步默认语种，避免修改后必须重启才生效 */
   useEffect(() => {
-    if (!settingsLoaded || hasSyncedDefaultsRef.current) return;
-    hasSyncedDefaultsRef.current = true;
-    setSourceLang(settings.defaultSourceLang);
-    setTargetLang(settings.defaultTargetLang);
+    if (!settingsLoaded) return;
+    if (!hasSyncedDefaultsRef.current) {
+      hasSyncedDefaultsRef.current = true;
+      prevDefaultSourceLangRef.current = settings.defaultSourceLang;
+      prevDefaultTargetLangRef.current = settings.defaultTargetLang;
+      setSourceLang(settings.defaultSourceLang);
+      setTargetLang(settings.defaultTargetLang);
+      return;
+    }
+
+    if (settings.defaultSourceLang !== prevDefaultSourceLangRef.current) {
+      prevDefaultSourceLangRef.current = settings.defaultSourceLang;
+      setSourceLang(settings.defaultSourceLang);
+    }
+    if (settings.defaultTargetLang !== prevDefaultTargetLangRef.current) {
+      prevDefaultTargetLangRef.current = settings.defaultTargetLang;
+      setTargetLang(settings.defaultTargetLang);
+    }
   }, [settingsLoaded, settings.defaultSourceLang, settings.defaultTargetLang]);
 
-  /** 挂载时读取最近 3 条记录 */
+  /** 挂载及从其他标签页切回时刷新最近 3 条记录 */
   useEffect(() => {
+    if (!isVisible) return;
     void refreshRecentRecords();
-  }, []);
+  }, [isVisible]);
 
   /** 从历史记录回填原文、译文与语种 */
   useEffect(() => {
