@@ -82,17 +82,17 @@ impl VoiceSessionHandle {
     }
 }
 
-/// 将内部语种代码映射为 Gemini Live Translate 所需的 BCP-47 短代码
+/// 将内部语种代码映射为 Gemini Live Translate 支持的 BCP-47 语言代码
 pub fn to_live_language_code(code: &str) -> &'static str {
     match code {
-        "zh-CN" | "zh" => "zh",
+        "zh-CN" | "zh" | "zh-Hans" => "zh-Hans",
         "en" => "en",
         "ja" => "ja",
         "ko" => "ko",
         "fr" => "fr",
         "de" => "de",
         "es" => "es",
-        _ => "zh",
+        _ => "zh-Hans",
     }
 }
 
@@ -102,9 +102,11 @@ mod tests {
 
     #[test]
     fn maps_language_codes_for_live_api() {
-        assert_eq!(to_live_language_code("zh-CN"), "zh");
+        assert_eq!(to_live_language_code("zh-CN"), "zh-Hans");
+        assert_eq!(to_live_language_code("zh"), "zh-Hans");
+        assert_eq!(to_live_language_code("zh-Hans"), "zh-Hans");
         assert_eq!(to_live_language_code("en"), "en");
         assert_eq!(to_live_language_code("ja"), "ja");
-        assert_eq!(to_live_language_code("unknown"), "zh");
+        assert_eq!(to_live_language_code("unknown"), "zh-Hans");
     }
 }

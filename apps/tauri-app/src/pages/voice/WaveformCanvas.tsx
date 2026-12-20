@@ -10,7 +10,7 @@ interface WaveformCanvasProps {
 
 const BAR_COUNT = 22;
 
-/** 轻量 Canvas 实时声波柱组件 */
+/** 轻量 Canvas 单色精密声波柱组件（浅色炭黑 / 深色银白） */
 export default function WaveformCanvas({ levelRef, active }: WaveformCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -26,8 +26,8 @@ export default function WaveformCanvas({ levelRef, active }: WaveformCanvasProps
 
     const render = () => {
       const dpr = window.devicePixelRatio || 1;
-      const width = canvas.clientWidth || 180;
-      const height = canvas.clientHeight || 36;
+      const width = canvas.clientWidth || 160;
+      const height = canvas.clientHeight || 32;
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
         canvas.width = Math.round(width * dpr);
         canvas.height = Math.round(height * dpr);
@@ -40,7 +40,7 @@ export default function WaveformCanvas({ levelRef, active }: WaveformCanvasProps
       const level = active ? Math.min(1, Math.max(0.06, levelRef.current)) : 0.08;
       const isDark = document.documentElement.classList.contains('dark');
       const gap = width / BAR_COUNT;
-      const barW = Math.max(2.5, gap * 0.48);
+      const barW = Math.max(2, gap * 0.42);
       const center = (BAR_COUNT - 1) / 2;
 
       tick += 0.14;
@@ -53,17 +53,17 @@ export default function WaveformCanvas({ levelRef, active }: WaveformCanvasProps
           : 0.1 + 0.05 * distanceWeight;
         heights[i] += (target - heights[i]) * 0.24;
 
-        const barH = Math.max(4, heights[i] * height);
+        const barH = Math.max(3, heights[i] * height);
         const x = i * gap + (gap - barW) / 2;
         const y = (height - barH) / 2;
 
         ctx.fillStyle = active
           ? isDark
-            ? 'rgba(129, 140, 248, 0.92)'
-            : 'rgba(79, 70, 229, 0.85)'
+            ? 'rgba(228, 228, 231, 0.92)'
+            : 'rgba(24, 24, 27, 0.88)'
           : isDark
-            ? 'rgba(113, 113, 122, 0.35)'
-            : 'rgba(161, 161, 170, 0.45)';
+            ? 'rgba(143, 149, 160, 0.35)'
+            : 'rgba(107, 107, 114, 0.3)';
 
         ctx.beginPath();
         ctx.roundRect(x, y, barW, barH, barW / 2);
@@ -82,7 +82,7 @@ export default function WaveformCanvas({ levelRef, active }: WaveformCanvasProps
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="h-9 min-w-0 flex-1 sm:w-52 sm:flex-none"
+      className="h-8 min-w-0 flex-1 sm:w-44 sm:flex-none"
     />
   );
 }

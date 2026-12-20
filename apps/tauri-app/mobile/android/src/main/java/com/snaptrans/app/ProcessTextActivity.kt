@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
 import android.util.TypedValue
@@ -33,7 +34,7 @@ import java.util.concurrent.Executors
  * Android 系统选中文字与分享翻译入口（ACTION_PROCESS_TEXT / ACTION_SEND）
  *
  * 特点：纯原生轻量 View 实现，不拉起 WebView，毫秒级弹出且极低内存占用；
- * 通过 UniFFI 直调 Rust 核心（libsnaptrans_ffi.so），与主 App 共享 filesDir/snaptrans.db。
+ * 通过 UniFFI 直调 Rust 核心（libsnaptrans_ffi.so），与主 App 共享 dataDir/snaptrans.db。
  */
 class ProcessTextActivity : Activity() {
 
@@ -128,7 +129,13 @@ class ProcessTextActivity : Activity() {
 
     /** 初始化共享数据库客户端并读取主 App 设置后启动流式翻译 */
     private fun initAndTranslate() {
-        val dbPath = File(filesDir, "snaptrans.db").absolutePath
+        // 与 Tauri Android PathPlugin.getDataDir 保持一致（Android N+ 使用 dataDir，低版本回退 applicationInfo.dataDir）
+        val appDataDir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            dataDir
+        } else {
+            File(applicationInfo.dataDir)
+        }
+        val dbPath = File(appDataDir, "snaptrans.db").absolutePath
         executor.execute {
             try {
                 val created = SnapTransClient(dbPath)

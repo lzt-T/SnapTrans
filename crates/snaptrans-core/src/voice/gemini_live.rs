@@ -355,6 +355,18 @@ mod tests {
     }
 
     #[test]
+    fn build_setup_payload_uses_zh_hans_for_simplified_chinese() {
+        let payload = build_setup_payload(&VoiceTranslateConfig {
+            target_lang: "zh-CN".to_string(),
+            voice_name: None,
+        });
+        assert_eq!(
+            payload["setup"]["generationConfig"]["translationConfig"]["targetLanguageCode"],
+            "zh-Hans"
+        );
+    }
+
+    #[test]
     fn parse_interrupted_and_go_away() {
         let (_, events) = parse_server_message(
             r#"{"goAway":{"timeLeft":"50s"},"serverContent":{"interrupted":true}}"#,

@@ -1,6 +1,14 @@
-import { useEffect } from 'react';
-import { ArrowUpCircle, CheckCircle2, Loader2, ShieldAlert, X } from 'lucide-react';
+import { ArrowUpCircle, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 
 /** 将字节数格式化为易读的 MB 文本 */
@@ -14,7 +22,7 @@ function computeProgressPercent(downloaded: number, total: number | null): numbe
   return Math.min(100, Math.round((downloaded / total) * 100));
 }
 
-/** 软件更新详情弹窗：展示新版本信息、下载进度与安装操作 */
+/** 软件更新详情弹窗：基于 shadcn/ui Dialog / Button 展示新版本信息与下载进度 */
 export default function UpdateDialog() {
   const snapshot = useUpdateStore((s) => s.snapshot);
   const open = useUpdateStore((s) => s.dialogOpen);
@@ -63,61 +71,39 @@ export default function UpdateDialog() {
     }
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isBusy) {
-        setDialogOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, isBusy, setDialogOpen]);
-
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 p-4 backdrop-blur-xs transition-opacity dark:bg-black/55"
-      onClick={handleClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="软件更新"
-        onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-xl ring-1 ring-zinc-200/80 dark:bg-zinc-900 dark:ring-zinc-800"
+    <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
+      <DialogContent
+        showCloseButton={!isBusy}
+        className="max-h-[85vh]"
+        onEscapeKeyDown={(event) => {
+          if (isBusy) event.preventDefault();
+        }}
+        onPointerDownOutside={(event) => {
+          if (isBusy) event.preventDefault();
+        }}
       >
-        <div className="flex items-center justify-between px-6 pb-3 pt-5">
+        <DialogHeader>
           <div className="flex items-center gap-2">
-            <ArrowUpCircle className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              软件更新
-            </h2>
+            <ArrowUpCircle className="h-[18px] w-[18px] text-[var(--color-ink)]" />
+            <DialogTitle>软件更新</DialogTitle>
           </div>
-          {!isBusy && (
-            <button
-              type="button"
-              onClick={handleClose}
-              aria-label="关闭更新窗口"
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+          <DialogDescription className="sr-only">
+            查看最新版本说明、下载进度并执行安装更新
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="flex flex-col gap-4 overflow-y-auto px-6 py-2">
+        <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
           {snapshot.status === 'checking' && (
-            <div className="flex items-center gap-3 rounded-2xl bg-zinc-50 px-4 py-5 text-sm text-zinc-600 dark:bg-zinc-950 dark:text-zinc-300">
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
+            <div className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-4 text-sm text-[var(--color-ink-secondary)]">
+              <Loader2 className="h-4 w-4 animate-spin text-[var(--color-ink)]" />
               正在检查最新版本…
             </div>
           )}
 
           {snapshot.status === 'upToDate' && (
-            <div className="flex items-center gap-3 rounded-2xl bg-emerald-50/80 px-4 py-5 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">
-              <CheckCircle2 className="h-5 w-5 shrink-0" />
+            <div className="flex items-center gap-3 rounded-xl bg-[var(--color-success-bg)] px-4 py-4 text-sm text-[var(--color-success)]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
               当前已是最新版本（v{snapshot.currentVersion}）
             </div>
           )}
@@ -127,15 +113,15 @@ export default function UpdateDialog() {
             snapshot.status !== 'checking' && (
               <>
                 <div className="flex items-baseline justify-between">
-                  <span className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                  <span className="text-base font-semibold tracking-tight text-[var(--color-ink)]">
                     发现新版本 v{snapshot.availableVersion}
                   </span>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="text-xs text-[var(--color-ink-muted)] tabular-nums">
                     当前 v{snapshot.currentVersion}
                   </span>
                 </div>
 
-                <div className="max-h-48 overflow-y-auto rounded-2xl bg-zinc-50 p-4 text-sm leading-relaxed whitespace-pre-wrap text-zinc-700 ring-1 ring-zinc-200/70 dark:bg-zinc-950 dark:text-zinc-300 dark:ring-zinc-800">
+                <div className="max-h-48 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5 text-sm leading-relaxed whitespace-pre-wrap text-[var(--color-ink-secondary)]">
                   {snapshot.notes.trim() || '包含体验优化与问题修复，推荐升级至最新版本。'}
                 </div>
               </>
@@ -143,7 +129,7 @@ export default function UpdateDialog() {
 
           {snapshot.status === 'downloading' && (
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
+              <div className="flex items-center justify-between text-xs text-[var(--color-ink-secondary)] tabular-nums">
                 <span>正在下载更新…</span>
                 <span>
                   {progressPercent !== null ? `${progressPercent}% · ` : ''}
@@ -151,9 +137,9 @@ export default function UpdateDialog() {
                   {snapshot.totalBytes ? ` / ${formatMegabytes(snapshot.totalBytes)}` : ''}
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-surface-muted)]">
                 <div
-                  className={`h-full rounded-full bg-indigo-600 transition-all duration-150 dark:bg-indigo-500 ${
+                  className={`h-full rounded-full bg-[var(--color-accent)] transition-all duration-150 ${
                     progressPercent === null ? 'w-1/2 animate-pulse' : ''
                   }`}
                   style={
@@ -165,85 +151,74 @@ export default function UpdateDialog() {
           )}
 
           {snapshot.status === 'installing' && (
-            <div className="flex items-center gap-2.5 rounded-2xl bg-indigo-50/70 px-4 py-3 text-sm text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-200">
+            <div className="flex items-center gap-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-3 text-sm text-[var(--color-ink)]">
               <Loader2 className="h-4 w-4 animate-spin" />
               正在准备安装更新，请稍候…
             </div>
           )}
 
           {snapshot.status === 'needsPermission' && (
-            <div className="flex items-start gap-2.5 rounded-2xl bg-amber-50/80 px-4 py-3 text-sm text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
+            <div className="flex items-start gap-2.5 rounded-xl bg-[var(--color-star-bg)] px-4 py-3 text-sm text-[var(--color-star)]">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
               <span>请在系统设置中允许 SnapTrans 安装应用，返回后点击「继续安装」。</span>
             </div>
           )}
 
           {snapshot.status === 'error' && (
-            <div className="rounded-2xl bg-rose-50/80 px-4 py-3 text-sm text-rose-700 dark:bg-rose-500/15 dark:text-rose-200">
+            <div className="rounded-xl bg-[var(--color-danger-bg)] px-4 py-3 text-sm text-[var(--color-danger)]">
               {snapshot.errorMessage || '检查或下载更新失败，请检查网络后重试'}
             </div>
           )}
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-2 px-6 pb-5 pt-3">
+        <DialogFooter className="justify-between">
           {snapshot.status === 'available' ? (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => void handleIgnore()}
-              className="cursor-pointer rounded-full px-3 py-2 text-xs font-medium text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              className="text-[var(--color-ink-muted)]"
             >
               忽略此版本
-            </button>
+            </Button>
           ) : (
             <span />
           )}
 
           <div className="flex items-center gap-2">
             {!isBusy && (
-              <button
-                type="button"
-                onClick={handleClose}
-                className="cursor-pointer rounded-full px-4 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-              >
+              <Button type="button" variant="ghost" onClick={handleClose}>
                 {snapshot.status === 'available' ? '暂不更新' : '关闭'}
-              </button>
+              </Button>
             )}
 
             {snapshot.status === 'available' && (
-              <button
-                type="button"
-                onClick={() => void handleInstall()}
-                className="cursor-pointer rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white transition-all hover:bg-indigo-500 active:scale-[0.98] dark:bg-indigo-500 dark:hover:bg-indigo-400"
-              >
+              <Button type="button" onClick={() => void handleInstall()}>
                 立即更新
-              </button>
+              </Button>
             )}
 
             {snapshot.status === 'needsPermission' && (
-              <button
-                type="button"
-                onClick={() => void handleInstall()}
-                className="cursor-pointer rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white transition-all hover:bg-indigo-500 active:scale-[0.98] dark:bg-indigo-500 dark:hover:bg-indigo-400"
-              >
+              <Button type="button" onClick={() => void handleInstall()}>
                 继续安装
-              </button>
+              </Button>
             )}
 
             {snapshot.status === 'error' && (
-              <button
+              <Button
                 type="button"
                 disabled={isChecking}
                 onClick={() =>
                   void (snapshot.availableVersion ? handleInstall() : handleRetryCheck())
                 }
-                className="cursor-pointer rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white transition-all hover:bg-indigo-500 active:scale-[0.98] disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-400"
               >
                 重试
-              </button>
+              </Button>
             )}
           </div>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

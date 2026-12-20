@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-20T05:00:00Z",
+  "title": "Design System: SnapTrans",
+  "extensions": {
+    "colorMeta": {
+      "ink-charcoal": {
+        "role": "primary",
+        "displayName": "Charcoal Ink",
+        "canonical": "#18181b",
+        "tonalRamp": ["#09090b", "#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#f4f4f5"]
+      },
+      "ink-ivory": {
+        "role": "primary",
+        "displayName": "Ivory Ink",
+        "canonical": "#f4f4f5",
+        "tonalRamp": ["#111115", "#1c1c22", "#3f3f46", "#71717a", "#a1a1aa", "#d4d4d8", "#e4e4e7", "#f4f4f5"]
+      },
+      "canvas-porcelain": {
+        "role": "neutral",
+        "displayName": "Porcelain Canvas",
+        "canonical": "#f6f6f4",
+        "tonalRamp": ["#18181b", "#3e3e3b", "#6b6b66", "#9a9a93", "#c8c8c0", "#e5e5e0", "#f6f6f4", "#ffffff"]
+      },
+      "surface-warm-mist": {
+        "role": "neutral",
+        "displayName": "Warm Mist Surface",
+        "canonical": "#f9f9f7",
+        "tonalRamp": ["#1c1c1a", "#454541", "#71716b", "#9e9e97", "#cbcbc4", "#e7e7e2", "#f9f9f7", "#ffffff"]
+      },
+      "obsidian-canvas": {
+        "role": "neutral",
+        "displayName": "Obsidian Canvas",
+        "canonical": "#0b0b0d",
+        "tonalRamp": ["#0b0b0d", "#111115", "#1c1c22", "#23232a", "#3f3f46", "#686873", "#a1a1aa", "#f4f4f5"]
+      },
+      "amber-star": {
+        "role": "semantic",
+        "displayName": "Amber Star",
+        "canonical": "#d97706",
+        "tonalRamp": ["#451a03", "#78350f", "#b45309", "#d97706", "#f59e0b", "#fbbf24", "#fde68a", "#fef3c7"]
+      },
+      "rose-signal": {
+        "role": "semantic",
+        "displayName": "Rose Signal",
+        "canonical": "#e11d48",
+        "tonalRamp": ["#4c0519", "#881337", "#be123c", "#e11d48", "#f43f5e", "#fb7185", "#fecdd3", "#fff1f2"]
+      },
+      "emerald-ready": {
+        "role": "semantic",
+        "displayName": "Emerald Ready",
+        "canonical": "#059669",
+        "tonalRamp": ["#022c22", "#064e3b", "#047857", "#059669", "#10b981", "#34d399", "#a7f3d0", "#ecfdf5"]
+      }
+    },
+    "typographyMeta": {
+      "title": { "displayName": "Title", "purpose": "App wordmark and dialog headers." },
+      "headline": { "displayName": "Headline", "purpose": "Dictionary lookup headword." },
+      "body": { "displayName": "Body", "purpose": "Source editor, translations, and bilingual prose." },
+      "label": { "displayName": "Label", "purpose": "Segmented tabs, counters, timestamps, and POS pills." }
+    },
+    "shadows": [
+      { "name": "segment-lift", "value": "0 1px 2px rgba(0, 0, 0, 0.06)", "purpose": "Subtle lift on the active pill inside recessed tracks." },
+      { "name": "voice-island-light", "value": "0 8px 24px rgba(24, 24, 27, 0.08)", "purpose": "Floating recording control island in light mode." },
+      { "name": "voice-island-dark", "value": "0 10px 28px rgba(0, 0, 0, 0.45)", "purpose": "Floating recording control island in dark mode." }
+    ],
+    "motion": [
+      { "name": "ease-snappy", "value": "cubic-bezier(0.2, 0.8, 0.2, 1)", "purpose": "Default snappy easing for hovers, pops, and overlays." },
+      { "name": "duration-fast", "value": "160ms", "purpose": "Color, toggle, and popup transitions." },
+      { "name": "duration-normal", "value": "200ms", "purpose": "Modal entrance and star pop feedback." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "desktop-default", "value": "920px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Single high-contrast primary action per screen (翻译 / 保存 / 立即更新).",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m22 2-7 20-4-9-9-4Z\"/><path d=\"M22 2 11 13\"/></svg><span>翻译</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px; border: none; border-radius: 8px; background: var(--color-accent, #18181b); color: var(--color-accent-foreground, #ffffff); font-size: 14px; font-weight: 500; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 120ms ease; } .ds-btn-primary:hover { background: var(--color-accent-hover, #27272a); } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-border-strong, #d4d4ce); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Screenshot Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Restrained bordered trigger pairing screenshot capture with a subtle keycap.",
+      "html": "<button class=\"ds-btn-shot\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2\"/><path d=\"M7 12h10\"/></svg><span>截图</span><kbd class=\"ds-kbd\">Alt+S</kbd></button>",
+      "css": ".ds-btn-shot { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--color-border-strong, #d4d4ce); border-radius: 8px; background: var(--color-surface, #ffffff); color: var(--color-ink, #18181b); font-size: 12px; font-weight: 500; cursor: pointer; transition: background 150ms ease; } .ds-btn-shot:hover { background: var(--color-surface-muted, #efefe9); } .ds-kbd { padding: 2px 4px; border-radius: 4px; background: var(--color-surface-muted, #efefe9); color: var(--color-ink-secondary, #52525b); font-size: 10px; line-height: 1; }"
+    },
+    {
+      "name": "Disabled Primary Button",
+      "kind": "button",
+      "refersTo": "button-disabled",
+      "description": "WCAG-legible outlined resting state when source input is empty.",
+      "html": "<button class=\"ds-btn-disabled\" disabled>翻译</button>",
+      "css": ".ds-btn-disabled { display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px; border: 1px solid var(--color-border-strong, #d4d4ce); border-radius: 8px; background: var(--color-surface-muted, #efefe9); color: var(--color-ink-muted, #6b6b72); font-size: 14px; font-weight: 500; cursor: not-allowed; }"
+    },
+    {
+      "name": "Segmented Navigation",
+      "kind": "nav",
+      "refersTo": "nav-segment-active",
+      "description": "Recessed pill track for top view switching and mode/filter selection.",
+      "html": "<nav class=\"ds-seg\"><button class=\"ds-seg-item ds-seg-active\">翻译</button><button class=\"ds-seg-item\">语音</button><button class=\"ds-seg-item\">记录</button></nav>",
+      "css": ".ds-seg { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 9999px; background: var(--color-surface-muted, #efefe9); } .ds-seg-item { padding: 4px 14px; border: none; border-radius: 9999px; background: transparent; color: var(--color-ink-secondary, #52525b); font-size: 12px; font-weight: 500; cursor: pointer; transition: all 150ms cubic-bezier(0.2, 0.8, 0.2, 1); } .ds-seg-item:hover { color: var(--color-ink, #18181b); } .ds-seg-active { background: var(--color-surface, #ffffff); color: var(--color-ink, #18181b); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }"
+    },
+    {
+      "name": "Search Input",
+      "kind": "input",
+      "description": "Capsule search field integrated into the History & Vocabulary deck toolbar.",
+      "html": "<input class=\"ds-search\" type=\"text\" placeholder=\"搜索原文或译文…\" />",
+      "css": ".ds-search { width: 220px; padding: 6px 14px; border: 1px solid var(--color-border, #e5e5e0); border-radius: 9999px; background: var(--color-surface-subtle, #f9f9f7); color: var(--color-ink, #18181b); font-size: 12px; outline: none; transition: border-color 150ms ease, background 150ms ease; } .ds-search:focus { border-color: var(--color-border-strong, #d4d4ce); background: var(--color-surface, #ffffff); }"
+    },
+    {
+      "name": "Snap Frame Brand Mark",
+      "kind": "custom",
+      "description": "Rounded-square viewfinder corner brackets framing a geometric S, inverting cleanly across themes.",
+      "html": "<span class=\"ds-brand\"><svg width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\"><path d=\"M4 8.5V6C4 4.9 4.9 4 6 4H8.5M15.5 4H18C19.1 4 20 4.9 20 6V8.5M20 15.5V18C20 19.1 19.1 20 18 20H15.5M8.5 20H6C4.9 20 4 19.1 4 18V15.5\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M14.7 9.4C14.7 8.2 13.5 7.4 12 7.4C10.4 7.4 9.3 8.2 9.3 9.4C9.3 10.6 10.3 11.2 12 11.7C13.7 12.2 14.8 12.9 14.8 14.3C14.8 15.6 13.6 16.6 12 16.6C10.3 16.6 9.2 15.7 9.2 14.5\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></span>",
+      "css": ".ds-brand { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: var(--color-accent, #18181b); color: var(--color-accent-foreground, #ffffff); }"
+    },
+    {
+      "name": "Select Dropdown",
+      "kind": "input",
+      "description": "Radix Portal dropdown replacing all native select menus with monochrome rounded popover and check indicator.",
+      "html": "<div class=\"ds-select-wrap\"><button class=\"ds-select-trigger\" type=\"button\"><span>英语</span><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg></button><div class=\"ds-select-menu\"><div class=\"ds-select-item\">自动检测</div><div class=\"ds-select-item ds-select-checked\"><span>英语</span><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg></div><div class=\"ds-select-item\">简体中文</div></div></div>",
+      "css": ".ds-select-wrap { display: inline-flex; flex-direction: column; gap: 6px; font-size: 13px; } .ds-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--color-border, #e5e5e0); border-radius: 8px; background: var(--color-surface, #ffffff); color: var(--color-ink, #18181b); font-weight: 500; cursor: pointer; } .ds-select-menu { min-width: 128px; padding: 4px; border: 1px solid var(--color-border, #e5e5e0); border-radius: 12px; background: var(--color-surface, #ffffff); } .ds-select-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: var(--color-ink, #18181b); cursor: pointer; } .ds-select-item:hover { background: var(--color-surface-muted, #efefe9); } .ds-select-checked { font-weight: 600; background: var(--color-surface-subtle, #f9f9f7); }"
+    },
+    {
+      "name": "Dictionary Example Card",
+      "kind": "card",
+      "description": "Softly bordered inner example card inside the structured word-mode translation pane.",
+      "html": "<div class=\"ds-ex\"><p class=\"ds-ex-src\">Su resiliencia ante la adversidad inspiró a todos.</p><p class=\"ds-ex-dst\">她在逆境中展现出的韧性鼓舞了所有人。</p></div>",
+      "css": ".ds-ex { padding: 14px; border: 1px solid var(--color-border, #e5e5e0); border-radius: 12px; background: var(--color-surface, #ffffff); } .ds-ex-src { margin: 0; font-size: 14px; line-height: 1.55; color: var(--color-ink, #18181b); } .ds-ex-dst { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--color-ink-secondary, #52525b); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Monochrome Ink Desk",
+    "overview": "SnapTrans removes the visual noise of typical SaaS translators—no purple gradients, no floating card clutter, no developer status badges competing for attention. Every view sits inside a single unified split workspace anchored on calm porcelain-and-charcoal surfaces so words, translations, and real-time captions stay in effortless focus across long daily sessions.\n\nBoth light and dark themes share the same architectural calm. Light mode pairs a luminous warm-porcelain canvas with a pure-white input plane and a subtly warmer mist translation plane; dark mode flips polarity into a deep obsidian canvas with a lifted matte-slate input plane and a visibly deeper charcoal translation plane, inverting the single primary action from charcoal ink to crisp ivory.",
+    "keyCharacteristics": [
+      "Monochrome porcelain/charcoal foundation reserving color strictly for semantic state (bookmark amber, live/error rose, success emerald).",
+      "One unified split workspace deck per task view instead of scattered floating boxes.",
+      "Exactly one high-contrast primary action per screen; screenshot capture and secondary utilities sit cleanly in restrained outline chrome.",
+      "Bespoke Snap Frame brand mark: four crisp L-shaped viewfinder corners framing a geometric S, tying the app icon directly to the screenshot capture overlay.",
+      "Everyday consumer copy throughout, with platform-aware shortcuts hidden automatically on touch devices."
+    ],
+    "rules": [
+      {
+        "name": "The Single Ink Anchor Rule",
+        "body": "Never place two solid high-contrast primary buttons side by side in the same viewport. Only the active 翻译 button (or modal confirm action) receives solid var(--color-accent) fill; 截图 remains a refined bordered secondary control with a subtle <kbd> badge.",
+        "section": "colors"
+      },
+      {
+        "name": "The Semantic-Only Color Rule",
+        "body": "Hue never appears for decoration, section headers, or loading beams. Amber means favorited/warning, rose means recording/error/delete, and emerald means ready/up-to-date.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Measurement Rule",
+        "body": "Character counters, recording timers (01:24), history timestamps, and download progress metrics always apply tabular-nums so numbers never shift horizontally during live updates.",
+        "section": "typography"
+      },
+      {
+        "name": "The One-Elevation Rule",
+        "body": "Never stack a wide drop shadow over a 1px border on the same card. Use hairline borders for resting decks/cards and tonal contrast (#ffffff vs #f9f9f7; #1c1c22 vs #111115) to express hierarchy.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the left translate header dedicated to the language selector and quiet clear action so long language names remain spacious at 920px.",
+      "Do maintain semantic-only color usage: amber for favorites/warnings, rose for active recording/errors/deletion, emerald for ready/up-to-date.",
+      "Do keep transition timings crisp (150ms-200ms with cubic-bezier(0.2, 0.8, 0.2, 1)) and honor prefers-reduced-motion.",
+      "Do hide desktop keyboard shortcuts, screenshot trigger, and heavy empty-state card stacks on mobile screens.",
+      "Do theme browser defaults (::selection, caret-color, scrollbars, tabular-nums) from the palette tokens."
+    ],
+    "donts": [
+      "Don't reintroduce purple, indigo, or decorative multi-color gradients anywhere in controls, scan beams, or active states.",
+      "Don't place a developer model ID or permanent status badge in the main top bar; keep everyday Chinese style names inside Settings.",
+      "Don't use one-sided colored vertical bars on rounded cards; denote live voice items with a leading pulsing dot and inline label.",
+      "Don't stack wide drop shadows on top of 1px borders on resting cards.",
+      "Don't expose internal model codes or technical parameter names in user-facing UI copy."
+    ]
+  }
+}

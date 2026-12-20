@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { streamTranslate, toggleFavorite } from '@/services/translateService';
+import {
+  clearHistory,
+  listHistory,
+  streamTranslate,
+  toggleFavorite,
+} from '@/services/translateService';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import type { HistoryRecord, TranslateMode } from '@/types/translate';
 
@@ -13,7 +18,7 @@ interface UseTranslateOptions {
   onOpenSettings: () => void;
 }
 
-/** 封装词句翻译页面的交互流程、流式接收与竞态防护 */
+/** 封装词句翻译页面的交互流程、最近记录、粘贴即译、流式接收与竞态防护 */
 export function useTranslate({
   restoredRecord,
   onRestoredHandled,
@@ -32,6 +37,7 @@ export function useTranslate({
   const [errorMessage, setErrorMessage] = useState('');
   const [historyId, setHistoryId] = useState<number | null>(null);
   const [isFavorite, setIsFavorite] = useState(false);
+  const [recentRecords, setRecentRecords] = useState<HistoryRecord[]>([]);
 
   const requestSeqRef = useRef(0);
   const hasSyncedDefaultsRef = useRef(false);
@@ -40,10 +46,25 @@ export function useTranslate({
   const canTranslate = sourceText.trim().length > 0 && !isTranslating;
   const canSwapLang = sourceLang !== 'auto';
 
-  /** 执行流式翻译，使用自增序号丢弃过期响应 */
-  const handleTranslate = async () => {
-    const trimmed = sourceText.trim();
+  /** 拉取最近 3 条历史记录用于空态快捷回填 */
+  const refreshRecentRecords = async () => {
+    try {
+      const list = await listHistory('', false, 3);
+      setRecentRecords(list);
+    } catch {
+      // 无后端或读取失败时静默保持空列表
+    }
+  };
+
+  /** 执行流式翻译，支持传入覆盖文本（用于例句点击与粘贴即译） */
+  const handleTranslate = async (overrideText?: string) => {
+    const raw = overrideText !== undefined ? overrideText : sourceText;
+    const trimmed = raw.trim();
     if (!trimmed) return;
+
+    if (overrideText !== undefined) {
+      setSourceText(overrideText);
+    }
 
     if (!hasApiKey) {
       setErrorMessage('请先在设置中添加访问密钥后再开始翻译');
@@ -78,6 +99,7 @@ export function useTranslate({
           } else if (event.type === 'completed') {
             setTranslatedText(event.full_text);
             setHistoryId(event.history_id);
+            void refreshRecentRecords();
           } else if (event.type === 'error') {
             setErrorMessage(event.message);
           }
@@ -94,6 +116,20 @@ export function useTranslate({
     }
   };
 
+  /** 一键读取剪贴板并立即发起翻译 */
+  const handlePasteAndTranslate = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        toast.info('剪贴板暂无可翻译的文本');
+        return;
+      }
+      await handleTranslate(text);
+    } catch {
+      toast.error('无法读取剪贴板，请直接粘贴到输入框');
+    }
+  };
+
   /** 清空输入与当前译文状态 */
   const handleClear = () => {
     requestSeqRef.current += 1;
@@ -104,6 +140,31 @@ export function useTranslate({
     setHistoryId(null);
     setIsFavorite(false);
     setIsTranslating(false);
+  };
+
+  /** 回填一条最近翻译记录 */
+  const handleSelectRecent = (record: HistoryRecord) => {
+    requestSeqRef.current += 1;
+    setSourceText(record.sourceText);
+    setTranslatedText(record.translatedText);
+    setSourceLang(record.sourceLang);
+    setTargetLang(record.targetLang);
+    setResolvedMode(record.mode);
+    setHistoryId(record.id);
+    setIsFavorite(record.isFavorite);
+    setErrorMessage('');
+    setIsTranslating(false);
+  };
+
+  /** 清空未收藏的历史记录并刷新最近列表 */
+  const handleClearRecent = async () => {
+    try {
+      await clearHistory(true);
+      await refreshRecentRecords();
+      toast.success('已清空未收藏的历史记录');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '清空失败');
+    }
   };
 
   /** 互换源语言与目标语言 */
@@ -139,6 +200,7 @@ export function useTranslate({
       const next = await toggleFavorite(historyId);
       setIsFavorite(next);
       toast.success(next ? '已加入生词本' : '已移出生词本');
+      void refreshRecentRecords();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '操作失败');
     }
@@ -151,6 +213,11 @@ export function useTranslate({
     setSourceLang(settings.defaultSourceLang);
     setTargetLang(settings.defaultTargetLang);
   }, [settingsLoaded, settings.defaultSourceLang, settings.defaultTargetLang]);
+
+  /** 挂载时读取最近 3 条记录 */
+  useEffect(() => {
+    void refreshRecentRecords();
+  }, []);
 
   /** 从历史记录回填原文、译文与语种 */
   useEffect(() => {
@@ -183,11 +250,15 @@ export function useTranslate({
     errorMessage,
     historyId,
     isFavorite,
+    recentRecords,
     hasApiKey,
     canTranslate,
     canSwapLang,
     handleTranslate,
+    handlePasteAndTranslate,
     handleClear,
+    handleSelectRecent,
+    handleClearRecent,
     handleSwapLanguages,
     handleCopyResult,
     handleToggleFavorite,

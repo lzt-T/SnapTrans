@@ -180,13 +180,13 @@ export default function CapturePage() {
       {/* 框选区域：使用超大外阴影挖空显示清晰原图 + 四角取景角标 */}
       {rect && (
         <div
-          className="pointer-events-none fixed border border-indigo-400/90"
+          className="pointer-events-none fixed border border-white/85"
           style={{
             left: rect.left,
             top: rect.top,
             width: rect.width,
             height: rect.height,
-            boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.40)',
+            boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.42)',
           }}
         >
           {/* 四角 L 形取景线 */}

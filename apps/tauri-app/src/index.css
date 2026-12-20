@@ -2,6 +2,60 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* 极简墨白一体台设计令牌（浅色默认 / 深色 .dark 覆盖） */
+:root {
+  --color-canvas: #f6f6f4;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f9f9f7;
+  --color-surface-muted: #efefe9;
+  --color-border: #e5e5e0;
+  --color-border-strong: #d4d4ce;
+  --color-ink: #18181b;
+  --color-ink-secondary: #52525b;
+  --color-ink-muted: #6b6b72;
+  --color-accent: #18181b;
+  --color-accent-hover: #27272a;
+  --color-accent-foreground: #ffffff;
+  --color-star: #d97706;
+  --color-star-bg: #fef3c7;
+  --color-danger: #e11d48;
+  --color-danger-bg: #fff1f2;
+  --color-success: #059669;
+  --color-success-bg: #ecfdf5;
+  --color-selection-bg: rgba(24, 24, 27, 0.12);
+
+  --radius-deck: 16px;
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --radius-pill: 9999px;
+
+  --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 160ms;
+  --duration-normal: 200ms;
+}
+
+.dark {
+  --color-canvas: #0b0b0d;
+  --color-surface: #1c1c22;
+  --color-surface-subtle: #111115;
+  --color-surface-muted: #23232a;
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-border-strong: rgba(255, 255, 255, 0.18);
+  --color-ink: #f4f4f5;
+  --color-ink-secondary: #a1a1aa;
+  --color-ink-muted: #8f95a0;
+  --color-accent: #f4f4f5;
+  --color-accent-hover: #e4e4e7;
+  --color-accent-foreground: #111115;
+  --color-star: #f59e0b;
+  --color-star-bg: rgba(245, 158, 11, 0.14);
+  --color-danger: #fb7185;
+  --color-danger-bg: rgba(225, 29, 72, 0.14);
+  --color-success: #34d399;
+  --color-success-bg: rgba(16, 185, 129, 0.14);
+  --color-selection-bg: rgba(244, 244, 245, 0.18);
+}
+
 @layer base {
   html,
   body,
@@ -25,11 +79,19 @@
   }
 
   body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    caret-color: var(--color-ink);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
       "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   }
 
-  /* 细窄柔和滚动条，保持翻译卡片视觉轻盈 */
+  ::selection {
+    background-color: var(--color-selection-bg);
+    color: var(--color-ink);
+  }
+
+  /* 细窄柔和滚动条，保持墨白一体台视觉轻盈 */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -40,20 +102,22 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(113, 113, 122, 0.28);
+    background: var(--color-border-strong);
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(113, 113, 122, 0.45);
+    background: var(--color-ink-muted);
   }
 }
 
 @keyframes cursor-blink {
-  0%, 45% {
+  0%,
+  45% {
     opacity: 1;
   }
-  50%, 100% {
+  50%,
+  100% {
     opacity: 0;
   }
 }
@@ -74,7 +138,8 @@
     transform: translateY(-100%);
     opacity: 0;
   }
-  12%, 82% {
+  12%,
+  82% {
     opacity: 1;
   }
   100% {
@@ -84,14 +149,14 @@
 }
 
 .scan-beam {
-  animation: scan-sweep 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: scan-sweep 1.85s var(--ease-snappy) infinite;
   will-change: transform, opacity;
 }
 
 @keyframes popup-enter {
   0% {
     opacity: 0;
-    transform: scale(0.975) translateY(4px);
+    transform: scale(0.98) translateY(4px);
   }
   100% {
     opacity: 1;
@@ -100,7 +165,38 @@
 }
 
 .popup-enter {
-  animation: popup-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: popup-enter var(--duration-fast) var(--ease-snappy) both;
+}
+
+@keyframes modal-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal-enter {
+  animation: modal-enter var(--duration-normal) var(--ease-snappy) both;
+}
+
+@keyframes star-pop {
+  0% {
+    transform: scale(0.82);
+  }
+  55% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.star-pop {
+  animation: star-pop 200ms var(--ease-snappy);
 }
 
 @keyframes fade-slide-down {
@@ -115,5 +211,17 @@
 }
 
 .fade-slide-down {
-  animation: fade-slide-down 160ms ease-out both;
+  animation: fade-slide-down var(--duration-fast) var(--ease-snappy) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streaming-cursor,
+  .scan-beam,
+  .popup-enter,
+  .modal-enter,
+  .star-pop,
+  .fade-slide-down {
+    animation: none !important;
+    transition: none !important;
+  }
 }

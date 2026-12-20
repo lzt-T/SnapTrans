@@ -225,16 +225,14 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
 
   /** 切换译文语音播报开关（默认关闭以防无耳机回声） */
   const handleToggleSpeak = () => {
-    setSpeakEnabled((prev) => {
-      const next = !prev;
-      speakEnabledRef.current = next;
-      if (next) {
-        toast.info('已开启译文播报，建议佩戴耳机避免回声');
-      } else {
-        playerRef.current?.clear();
-      }
-      return next;
-    });
+    const next = !speakEnabledRef.current;
+    speakEnabledRef.current = next;
+    setSpeakEnabled(next);
+    if (next) {
+      toast.info('已开启译文播报，建议佩戴耳机避免回声');
+    } else {
+      playerRef.current?.clear();
+    }
   };
 
   /** 复制全部双语字幕或译文 */
