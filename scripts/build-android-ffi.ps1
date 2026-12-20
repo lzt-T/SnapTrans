@@ -56,8 +56,9 @@ cargo run -p snaptrans-ffi --features bindgen --bin uniffi-bindgen -- generate `
 Write-Host "[SnapTrans] 已产出 SO: $SoPath" -ForegroundColor Green
 Write-Host "[SnapTrans] 已生成 Kotlin 绑定目录: $KotlinOut" -ForegroundColor Green
 
-# 5. 若 Tauri 已初始化 gen/android，幂等注入 .so、Kotlin 绑定与划词 Activity 源码
-$GenAndroidMain = Join-Path $RepoRoot "apps\tauri-app\src-tauri\gen\android\app\src\main"
+# 5. 若 Tauri 已初始化 gen/android，幂等注入 .so、Kotlin 绑定、划词 Activity 源码与 ProGuard 规则
+$GenAndroidApp = Join-Path $RepoRoot "apps\tauri-app\src-tauri\gen\android\app"
+$GenAndroidMain = Join-Path $GenAndroidApp "src\main"
 if (Test-Path $GenAndroidMain) {
     $JniDir = Join-Path $GenAndroidMain "jniLibs\arm64-v8a"
     $JavaDir = Join-Path $GenAndroidMain "java"
@@ -68,6 +69,12 @@ if (Test-Path $GenAndroidMain) {
     Copy-Item -Recurse -Force (Join-Path $KotlinOut "*") $JavaDir
     Copy-Item -Recurse -Force (Join-Path $RepoRoot "apps\tauri-app\mobile\android\src\main\java\*") $JavaDir
     Copy-Item -Force (Join-Path $RepoRoot "apps\tauri-app\mobile\android\src\main\res\values\styles.xml") (Join-Path $ResDir "styles-snaptrans-popup.xml")
+
+    $ProguardSrc = Join-Path $RepoRoot "apps\tauri-app\mobile\android\proguard-snaptrans-ffi.pro"
+    if (Test-Path $ProguardSrc) {
+        Copy-Item -Force $ProguardSrc (Join-Path $GenAndroidApp "proguard-snaptrans-ffi.pro")
+        Write-Host "[SnapTrans] 已同步 proguard-snaptrans-ffi.pro" -ForegroundColor Green
+    }
 
     Write-Host "[SnapTrans] 已同步至 gen/android。请确认已将 AndroidManifest.process-text.snippet.xml 合并进 AndroidManifest.xml。" -ForegroundColor Green
 } else {

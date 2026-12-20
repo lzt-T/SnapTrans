@@ -224,8 +224,8 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
 
       {/* 底部录音主控浮岛 */}
       <div className="flex items-center justify-center">
-        <div className="flex items-center gap-4 rounded-full bg-white px-5 py-2.5 shadow-sm ring-1 ring-zinc-200/80 dark:bg-zinc-900 dark:ring-zinc-800">
-          <span className="w-12 text-xs font-medium text-zinc-500 tabular-nums dark:text-zinc-400">
+        <div className="flex w-full max-w-sm items-center gap-3 rounded-full bg-white px-4 py-2.5 shadow-sm ring-1 ring-zinc-200/80 sm:w-auto sm:max-w-none sm:gap-4 sm:px-5 dark:bg-zinc-900 dark:ring-zinc-800">
+          <span className="w-11 shrink-0 text-xs font-medium text-zinc-500 tabular-nums sm:w-12 dark:text-zinc-400">
             {formatElapsed(elapsedSec)}
           </span>
 
@@ -234,7 +234,7 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
             onClick={() => (isActive ? void handleStop() : void handleStart())}
             aria-label={isActive ? '停止录音' : '开始录音'}
             title={isActive ? '停止录音' : '开始录音'}
-            className={`relative flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-white shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 ${
+            className={`relative flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full text-white shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 ${
               isActive
                 ? 'bg-rose-500 hover:bg-rose-400'
                 : 'bg-indigo-600 hover:bg-indigo-500 dark:bg-indigo-500 dark:hover:bg-indigo-400'

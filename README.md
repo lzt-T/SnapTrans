@@ -106,15 +106,15 @@ pnpm exec tsc --noEmit
 ### 4. 构建移动端划词扩展（Android / iOS）
 
 ```powershell
-# Android：初始化 Tauri Android 工程后，编译 ARM64 libsnaptrans_ffi.so 并自动注入 Kotlin 绑定与 ProcessTextActivity
+# Android：初始化 Tauri Android 工程后，编译 ARM64 libsnaptrans_ffi.so 并自动注入 Kotlin 绑定与原生资产
 cd apps/tauri-app
 pnpm tauri android init
 cd ../..
 ./scripts/build-android-ffi.ps1
-# 随后将 apps/tauri-app/mobile/android/AndroidManifest.process-text.snippet.xml 合并进 gen/android/app/src/main/AndroidManifest.xml
+# 也可使用 node scripts/inject-android-assets.mjs 幂等注入 ProcessTextActivity、MainActivity（Edge-to-Edge 安全区适配）以及 RECORD_AUDIO / MODIFY_AUDIO_SETTINGS 麦克风双权限声明
 ```
 
-iOS 需在 macOS / Xcode 环境下执行 `./scripts/build-ios-ffi.sh` 生成 `SnapTransFFI.xcframework` 与 Swift 绑定，并将 `apps/tauri-app/mobile/ios/ShareExtension/` 作为 Share Extension Target 添加至 Xcode 工程（主 App 与扩展均开启 App Group `group.com.snaptrans.app`）。
+iOS 需在 macOS / Xcode 环境下执行 `./scripts/build-ios-ffi.sh` 生成 `SnapTransFFI.xcframework` 与 Swift 绑定，并将 `apps/tauri-app/mobile/ios/ShareExtension/` 作为 Share Extension Target 添加至 Xcode 工程（主 App 与扩展均开启 App Group `group.com.snaptrans.app`）。此外，构建 iOS 主 App 时需在主 App 的 `Info.plist` 中声明 `NSMicrophoneUsageDescription`（例如：`用于实时录音翻译时采集您的语音输入`），以确保 iOS 真机可正常弹出麦克风授权弹窗。
 
 ### 5. 自动更新与全平台发版
 

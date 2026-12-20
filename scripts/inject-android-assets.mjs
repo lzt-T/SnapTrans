@@ -1,14 +1,16 @@
 /**
  * 跨平台 Android CI 资产注入脚本（幂等）：
  * 1. 复制 libsnaptrans_ffi.so 至 jniLibs/arm64-v8a
- * 2. 复制 UniFFI Kotlin 绑定与 ProcessTextActivity 源码
+ * 2. 复制 UniFFI Kotlin 绑定、ProcessTextActivity 与 MainActivity（Edge-to-Edge 安全区适配）源码
  * 3. 复制透明浮窗主题样式 styles-snaptrans-popup.xml
- * 4. 将 AndroidManifest.process-text.snippet.xml 合并进 AndroidManifest.xml
- * 5. 若提供 ANDROID_KEYSTORE_PATH 环境变量，为 build.gradle.kts 写入 release 签名配置
+ * 4. 复制 UniFFI/JNA Release ProGuard 规则 proguard-snaptrans-ffi.pro 至 gen/android/app/
+ * 5. 将 AndroidManifest.process-text.snippet.xml 合并进 AndroidManifest.xml
+ * 6. 幂等声明录音与音频设置权限及可选麦克风硬件特性
+ * 7. 若提供 ANDROID_KEYSTORE_PATH 环境变量，为 build.gradle.kts 写入 release 签名配置
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,6 +60,44 @@ function mergeManifestSnippet(manifestPath, snippetPath) {
   const updated = `${manifest.slice(0, idx)}${indentedSnippet}\n    ${manifest.slice(idx)}`;
   fs.writeFileSync(manifestPath, updated, 'utf8');
   console.log('[SnapTrans] 已将 ProcessTextActivity 合并至 AndroidManifest.xml');
+}
+
+/** 幂等为 AndroidManifest.xml 注入音频采集双权限及可选麦克风特性声明 */
+export function ensureAudioPermissions(manifestPath) {
+  const manifest = fs.readFileSync(manifestPath, 'utf8');
+  const entries = [
+    {
+      marker: 'android.permission.RECORD_AUDIO',
+      xml: '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+    },
+    {
+      marker: 'android.permission.MODIFY_AUDIO_SETTINGS',
+      xml: '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+    },
+    {
+      marker: 'android.hardware.microphone',
+      xml: '    <uses-feature android:name="android.hardware.microphone" android:required="false" />',
+    },
+  ];
+
+  const missing = entries.filter((entry) => !manifest.includes(entry.marker));
+  if (missing.length === 0) {
+    console.log('[SnapTrans] AndroidManifest.xml 已包含音频权限与麦克风特性声明，跳过注入');
+    return;
+  }
+
+  const appTagMatch = /[ \t]*<application\b/.exec(manifest);
+  if (!appTagMatch) {
+    throw new Error(`未在 ${manifestPath} 中找到 <application 标签`);
+  }
+
+  const insertBlock = `${missing.map((entry) => entry.xml).join('\n')}\n\n`;
+  const updated =
+    manifest.slice(0, appTagMatch.index) + insertBlock + manifest.slice(appTagMatch.index);
+  fs.writeFileSync(manifestPath, updated, 'utf8');
+  console.log(
+    `[SnapTrans] 已向 AndroidManifest.xml 注入：${missing.map((e) => e.marker).join(', ')}`,
+  );
 }
 
 /** 幂等为 build.gradle.kts 注入 UniFFI Kotlin 运行时所需的 JNA 依赖 */
@@ -150,7 +190,9 @@ function main() {
   const mobileAndroidDir = path.join(repoRoot, 'apps', 'tauri-app', 'mobile', 'android');
   const javaSrcDir = path.join(mobileAndroidDir, 'src', 'main', 'java');
   const stylesSrcPath = path.join(mobileAndroidDir, 'src', 'main', 'res', 'values', 'styles.xml');
+  const proguardSrcPath = path.join(mobileAndroidDir, 'proguard-snaptrans-ffi.pro');
   const manifestSnippetPath = path.join(mobileAndroidDir, 'AndroidManifest.process-text.snippet.xml');
+  const genAndroidAppDir = path.join(genAndroidDir, 'app');
 
   if (!fs.existsSync(soPath)) {
     throw new Error(`未找到构建产物：${soPath}`);
@@ -174,9 +216,14 @@ function main() {
   if (fs.existsSync(stylesSrcPath)) {
     fs.copyFileSync(stylesSrcPath, path.join(resDir, 'styles-snaptrans-popup.xml'));
   }
+  if (fs.existsSync(proguardSrcPath)) {
+    fs.copyFileSync(proguardSrcPath, path.join(genAndroidAppDir, 'proguard-snaptrans-ffi.pro'));
+    console.log('[SnapTrans] 已同步 proguard-snaptrans-ffi.pro');
+  }
 
   const manifestPath = path.join(genAndroidMain, 'AndroidManifest.xml');
   mergeManifestSnippet(manifestPath, manifestSnippetPath);
+  ensureAudioPermissions(manifestPath);
 
   const gradlePath = path.join(genAndroidDir, 'app', 'build.gradle.kts');
   ensureJnaDependency(gradlePath);
@@ -185,4 +232,10 @@ function main() {
   console.log('[SnapTrans] Android 资产注入完成');
 }
 
-main();
+const isDirectRun =
+  typeof process.argv[1] === 'string' &&
+  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+
+if (isDirectRun) {
+  main();
+}

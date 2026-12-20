@@ -30,7 +30,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Android 系统选中文字菜单入口（ACTION_PROCESS_TEXT）
+ * Android 系统选中文字与分享翻译入口（ACTION_PROCESS_TEXT / ACTION_SEND）
  *
  * 特点：纯原生轻量 View 实现，不拉起 WebView，毫秒级弹出且极低内存占用；
  * 通过 UniFFI 直调 Rust 核心（libsnaptrans_ffi.so），与主 App 共享 filesDir/snaptrans.db。
@@ -49,8 +49,9 @@ class ProcessTextActivity : Activity() {
     private lateinit var favoriteBtn: Button
     private lateinit var copyBtn: Button
     private lateinit var openAppBtn: Button
+    private lateinit var languageSpinner: Spinner
     private var targetLangCode = "zh-CN"
-    private var isFirstSpinnerEvent = true
+    private var isSpinnerReady = false
 
     private val languageOptions = listOf(
         "zh-CN" to "简体中文",
@@ -65,18 +66,59 @@ class ProcessTextActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val selected = intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim().orEmpty()
-        if (selected.isEmpty()) {
-            finish()
-            return
+        try {
+            val selected = extractIncomingText(intent)
+            if (selected.isEmpty()) {
+                finish()
+                return
+            }
+            sourceText = selected
+
+            val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+
+            setContentView(buildPopupView(isDark))
+            initAndTranslate()
+        } catch (t: Throwable) {
+            val detail = formatErrorSummary(t)
+            if (::resultView.isInitialized && ::statusBadge.isInitialized) {
+                statusBadge.text = "错误"
+                resultView.text = "打开翻译浮窗失败：$detail"
+            } else {
+                Toast.makeText(this, "打开翻译浮窗失败：$detail", Toast.LENGTH_LONG).show()
+                finish()
+            }
         }
-        sourceText = selected
+    }
 
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+    /** 按 Intent Action 兼容提取选词（EXTRA_PROCESS_TEXT）与分享（EXTRA_TEXT）文本 */
+    private fun extractIncomingText(incoming: Intent?): String {
+        val primary = when (incoming?.action) {
+            Intent.ACTION_SEND -> incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)
+                ?: incoming.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+            Intent.ACTION_PROCESS_TEXT -> incoming.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                ?: incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)
+            else -> incoming?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                ?: incoming?.getCharSequenceExtra(Intent.EXTRA_TEXT)
+        }
+        return primary?.toString()?.trim().orEmpty()
+    }
 
-        setContentView(buildPopupView(isDark))
-        initAndTranslate()
+    /** 格式化异常类型为可读摘要，便于在浮窗内诊断底层加载或运行错误 */
+    private fun formatErrorSummary(t: Throwable): String {
+        val msg = t.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+        return "${t::class.java.simpleName}: $msg"
+    }
+
+    /** 将顶部语言下拉框同步至目标语言，并在下次事件循环后开启用户交互监听 */
+    private fun syncLanguageSpinner(langCode: String) {
+        if (!::languageSpinner.isInitialized) return
+        val idx = languageOptions.indexOfFirst { it.first == langCode }
+        if (idx >= 0 && languageSpinner.selectedItemPosition != idx) {
+            isSpinnerReady = false
+            languageSpinner.setSelection(idx, false)
+        }
+        languageSpinner.post { isSpinnerReady = true }
     }
 
     override fun onDestroy() {
@@ -95,6 +137,7 @@ class ProcessTextActivity : Activity() {
                 targetLangCode = settings.defaultTargetLang.ifBlank { "zh-CN" }
 
                 runOnUiThread {
+                    syncLanguageSpinner(targetLangCode)
                     if (!settings.hasApiKey) {
                         statusBadge.text = "待配置"
                         resultView.text = "请先打开 SnapTrans 主应用填写 Gemini 访问密钥，配置后即可随时划词秒译。"
@@ -104,10 +147,13 @@ class ProcessTextActivity : Activity() {
                         startStreamingTranslation(targetLangCode)
                     }
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
                 runOnUiThread {
+                    if (::languageSpinner.isInitialized) {
+                        languageSpinner.post { isSpinnerReady = true }
+                    }
                     statusBadge.text = "错误"
-                    resultView.text = "初始化翻译核心失败：${e.message}"
+                    resultView.text = "初始化翻译核心失败：${formatErrorSummary(t)}"
                 }
             }
         }
@@ -129,6 +175,7 @@ class ProcessTextActivity : Activity() {
             openAppBtn.visibility = View.GONE
         }
 
+        var errorReported = false
         val callback = object : FfiStreamCallback {
             override fun onStarted(resolvedMode: String) {
                 runOnUiThread {
@@ -154,6 +201,7 @@ class ProcessTextActivity : Activity() {
             }
 
             override fun onError(message: String) {
+                errorReported = true
                 runOnUiThread {
                     statusBadge.text = "失败"
                     resultView.text = message
@@ -167,8 +215,14 @@ class ProcessTextActivity : Activity() {
         executor.execute {
             try {
                 activeClient.translateSelection(sourceText, targetLang, callback)
-            } catch (_: Exception) {
-                // 错误文案已通过 onError 回调展示
+            } catch (t: Throwable) {
+                // 若底层在触发 onError 前直接抛出 Error/Exception，则在浮窗内兜底展示可读错误
+                if (!errorReported) {
+                    runOnUiThread {
+                        statusBadge.text = "失败"
+                        resultView.text = "翻译执行异常：${formatErrorSummary(t)}"
+                    }
+                }
             }
         }
     }
@@ -185,9 +239,9 @@ class ProcessTextActivity : Activity() {
                     favoriteBtn.text = if (next) "★ 已收藏" else "☆ 收藏"
                     Toast.makeText(this, if (next) "已加入生词本" else "已移出生词本", Toast.LENGTH_SHORT).show()
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
                 runOnUiThread {
-                    Toast.makeText(this, "操作失败：${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "操作失败：${formatErrorSummary(t)}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -260,7 +314,7 @@ class ProcessTextActivity : Activity() {
             }
         }
 
-        val spinner = Spinner(this).apply {
+        languageSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@ProcessTextActivity,
                 android.R.layout.simple_spinner_dropdown_item,
@@ -268,10 +322,7 @@ class ProcessTextActivity : Activity() {
             )
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    if (isFirstSpinnerEvent) {
-                        isFirstSpinnerEvent = false
-                        return
-                    }
+                    if (!isSpinnerReady) return
                     val chosen = languageOptions[position].first
                     if (chosen != targetLangCode) {
                         targetLangCode = chosen
@@ -296,7 +347,7 @@ class ProcessTextActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = dp(8) })
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        header.addView(spinner)
+        header.addView(languageSpinner)
         header.addView(closeBtn)
 
         // 原文摘要

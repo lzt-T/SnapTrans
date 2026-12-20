@@ -7,6 +7,15 @@
   body,
   #root {
     height: 100%;
+    overflow-x: hidden;
+  }
+
+  /* 配合 viewport-fit=cover 的安全区兜底（Android 原生消费 WindowInsets 时此处为 0px；iOS WKWebView 由此生效） */
+  #root {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
   }
 
   /* 截图框选遮罩窗口在首帧就绪前保持完全透明，彻底消除 WebView2 闪白/闪黑 */
