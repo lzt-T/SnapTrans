@@ -102,7 +102,7 @@ Both light and dark themes share the same architectural calm. Light mode pairs a
 - Monochrome porcelain/charcoal foundation reserving color strictly for semantic state (bookmark amber, live/error rose, success emerald).
 - One unified split workspace deck per task view instead of scattered floating boxes.
 - Exactly one high-contrast primary action per screen; screenshot capture and secondary utilities sit cleanly in restrained outline chrome.
-- Bespoke **Snap Frame** brand mark: four crisp L-shaped viewfinder corners framing a geometric `S`, tying the app icon directly to the screenshot capture overlay.
+- Bespoke **Optical Lens** brand mark: two overlapping translucent frosted porcelain-white and smoked obsidian glass plates catching a restrained warm amber-gold refraction glint at their intersection, paired with the desktop screenshot capture viewfinder overlay.
 - Everyday consumer copy throughout, with platform-aware shortcuts (`⌘↩` / `Ctrl+Enter`) hidden automatically on touch devices.
 
 ## Colors
@@ -175,7 +175,7 @@ SnapTrans is flat-by-default with crisp hairline layering. Most containers decla
 - **Inner Cards, Dialog Content & Example Blocks:** Balanced `12px` (`rounded-xl`).
 - **Buttons, Selects & Keycap Badges:** Crisp `8px` (`rounded-lg`) and `6px` (`rounded-md`).
 - **Small Controls & Nav Tracks:** Full pills (`9999px` / `rounded-full`) reserved strictly for segmented switchers, search inputs, circular icon buttons, and the voice control island.
-- **Viewfinder Motif:** Four L-shaped `stroke-linecap="round"` corner brackets shared between the `BrandMark` and the desktop screenshot capture overlay.
+- **Viewfinder Motif:** Four L-shaped `stroke-linecap="round"` corner brackets retained specifically for the desktop screenshot capture overlay, paired with the **Optical Lens** app icon and `BrandMark`.
 
 ## Components
 

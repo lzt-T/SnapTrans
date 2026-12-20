@@ -1,4 +1,8 @@
-# SnapTrans
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/snaptrans-logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/brand/snaptrans-logo-light.svg" />
+  <img alt="SnapTrans" src="./assets/brand/snaptrans-logo-light.svg" height="44" />
+</picture>
 
 覆盖 **Windows / macOS / Linux / Android / iOS** 的高性能、低内存全场景翻译工具。核心逻辑由纯 Rust 实现，UI 基于 Tauri 2.0 + React 19，默认对接 Gemini Interactions API 流式翻译。
 
