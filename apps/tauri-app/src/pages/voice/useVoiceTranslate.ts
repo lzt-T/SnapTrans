@@ -253,7 +253,7 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     try {
       const next = await toggleFavorite(historyId);
       setIsFavorite(next);
-      toast.success(next ? '已加入生词本' : '已移出生词本');
+      toast.success(next ? '已加入收藏' : '已取消收藏');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '操作失败');
     }

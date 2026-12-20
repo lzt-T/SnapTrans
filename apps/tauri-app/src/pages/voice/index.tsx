@@ -114,8 +114,8 @@ export default function VoicePage({ onOpenSettings }: VoicePageProps) {
               <button
                 type="button"
                 onClick={() => void handleToggleFavorite()}
-                title={isFavorite ? '移出生词本' : '加入生词本'}
-                aria-label={isFavorite ? '移出生词本' : '加入生词本'}
+                title={isFavorite ? '取消收藏' : '加入收藏'}
+                aria-label={isFavorite ? '取消收藏' : '加入收藏'}
                 className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ${
                   isFavorite
                     ? 'bg-[var(--color-star-bg)] text-[var(--color-star)]'

@@ -78,6 +78,8 @@ pub struct ScreenshotTranslateResult {
     pub blocks: Vec<TranslatedBlock>,
     pub model: String,
     pub history_id: Option<i64>,
+    #[serde(default)]
+    pub is_favorite: bool,
 }
 
 /// 模型无关的截图翻译策略接口，后续可扩展 Qwen-VL 或「本地 OCR + 文本模型」

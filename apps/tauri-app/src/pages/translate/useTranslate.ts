@@ -28,6 +28,7 @@ export function useTranslate({
   const settingsLoaded = useSettingsStore((s) => s.loaded);
 
   const [sourceText, setSourceText] = useState('');
+  const [translatedSource, setTranslatedSource] = useState('');
   const [translatedText, setTranslatedText] = useState('');
   const [sourceLang, setSourceLang] = useState(settings.defaultSourceLang);
   const [targetLang, setTargetLang] = useState(settings.defaultTargetLang);
@@ -77,6 +78,7 @@ export function useTranslate({
 
     setIsTranslating(true);
     setErrorMessage('');
+    setTranslatedSource(trimmed);
     setTranslatedText('');
     setResolvedMode(null);
     setHistoryId(null);
@@ -99,6 +101,7 @@ export function useTranslate({
           } else if (event.type === 'completed') {
             setTranslatedText(event.full_text);
             setHistoryId(event.history_id);
+            setIsFavorite(Boolean(event.is_favorite));
             void refreshRecentRecords();
           } else if (event.type === 'error') {
             setErrorMessage(event.message);
@@ -134,6 +137,7 @@ export function useTranslate({
   const handleClear = () => {
     requestSeqRef.current += 1;
     setSourceText('');
+    setTranslatedSource('');
     setTranslatedText('');
     setResolvedMode(null);
     setErrorMessage('');
@@ -146,6 +150,7 @@ export function useTranslate({
   const handleSelectRecent = (record: HistoryRecord) => {
     requestSeqRef.current += 1;
     setSourceText(record.sourceText);
+    setTranslatedSource(record.sourceText);
     setTranslatedText(record.translatedText);
     setSourceLang(record.sourceLang);
     setTargetLang(record.targetLang);
@@ -176,6 +181,7 @@ export function useTranslate({
     setTargetLang(prevSource);
     if (translatedText && !isTranslating) {
       setSourceText(translatedText);
+      setTranslatedSource('');
       setTranslatedText('');
       setHistoryId(null);
       setIsFavorite(false);
@@ -199,7 +205,7 @@ export function useTranslate({
     try {
       const next = await toggleFavorite(historyId);
       setIsFavorite(next);
-      toast.success(next ? '已加入生词本' : '已移出生词本');
+      toast.success(next ? '已加入收藏' : '已取消收藏');
       void refreshRecentRecords();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '操作失败');
@@ -224,6 +230,7 @@ export function useTranslate({
     if (!restoredRecord) return;
     requestSeqRef.current += 1;
     setSourceText(restoredRecord.sourceText);
+    setTranslatedSource(restoredRecord.sourceText);
     setTranslatedText(restoredRecord.translatedText);
     setSourceLang(restoredRecord.sourceLang);
     setTargetLang(restoredRecord.targetLang);
@@ -238,6 +245,7 @@ export function useTranslate({
   return {
     sourceText,
     setSourceText,
+    translatedSource,
     translatedText,
     sourceLang,
     setSourceLang,

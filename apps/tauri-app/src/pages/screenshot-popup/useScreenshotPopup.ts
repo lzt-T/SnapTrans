@@ -71,6 +71,7 @@ export function useScreenshotPopup() {
       if (requestSeqRef.current !== seq) return;
       setBlocks(result.blocks);
       setHistoryId(result.historyId);
+      setIsFavorite(Boolean(result.isFavorite));
       // 若模型未提供有效边界框，自动平滑降级到文本对照视图
       if (result.blocks.length > 0 && !hasRenderableBoxes(result.blocks)) {
         setViewMode('text');
@@ -121,7 +122,7 @@ export function useScreenshotPopup() {
     try {
       const next = await toggleFavorite(historyId);
       setIsFavorite(next);
-      toast.success(next ? '已加入生词本' : '已移出生词本');
+      toast.success(next ? '已加入收藏' : '已取消收藏');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '操作失败');
     }

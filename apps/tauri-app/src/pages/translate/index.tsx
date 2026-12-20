@@ -53,6 +53,7 @@ export default function TranslatePage({
   const {
     sourceText,
     setSourceText,
+    translatedSource,
     translatedText,
     sourceLang,
     setSourceLang,
@@ -250,6 +251,12 @@ export default function TranslatePage({
                     <span className="min-w-0 flex-1 truncate text-[var(--color-ink-secondary)]">
                       {formatRecentPreview(item.translatedText)}
                     </span>
+                    {item.isFavorite && (
+                      <Star
+                        aria-label="已收藏"
+                        className="h-3 w-3 shrink-0 fill-current text-[var(--color-star)]"
+                      />
+                    )}
                   </button>
                 ))}
               </div>
@@ -332,8 +339,8 @@ export default function TranslatePage({
                     <button
                       type="button"
                       onClick={() => void handleToggleFavorite()}
-                      title={isFavorite ? '移出生词本' : '加入生词本'}
-                      aria-label={isFavorite ? '移出生词本' : '加入生词本'}
+                      title={isFavorite ? '取消收藏' : '加入收藏'}
+                      aria-label={isFavorite ? '取消收藏' : '加入收藏'}
                       className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] ${
                         isFavorite
                           ? 'bg-[var(--color-star-bg)] text-[var(--color-star)]'
@@ -404,7 +411,7 @@ export default function TranslatePage({
               </div>
             ) : translatedText ? (
               <DictionaryResult
-                headword={sourceText}
+                headword={translatedSource}
                 translatedText={translatedText}
                 isWordMode={isWordMode}
                 isTranslating={isTranslating}

@@ -111,9 +111,9 @@ async fn translate_stream(
 
     match result {
         Ok(full_text) => {
-            let history_id = state
+            let (history_id, is_favorite) = state
                 .storage
-                .insert_history(
+                .upsert_history(
                     &trimmed_text,
                     &full_text,
                     &request.source_lang,
@@ -126,6 +126,7 @@ async fn translate_stream(
             let _ = on_event.send(TranslateStreamEvent::Completed {
                 full_text,
                 history_id,
+                is_favorite,
             });
             Ok(())
         }
@@ -560,33 +561,33 @@ async fn translate_screenshot(
         .await
         .map_err(|e| e.to_string())?;
 
-    let history_id = if !blocks.is_empty() {
+    let (history_id, is_favorite) = if !blocks.is_empty() {
         let (source_text, translated_text) = join_blocks_text(&blocks);
         if !source_text.is_empty() || !translated_text.is_empty() {
-            Some(
-                state
-                    .storage
-                    .insert_history(
-                        &source_text,
-                        &translated_text,
-                        "auto",
-                        &resolved_target,
-                        TranslateMode::Screenshot,
-                        &model,
-                    )
-                    .map_err(|e| e.to_string())?,
-            )
+            let (id, fav) = state
+                .storage
+                .upsert_history(
+                    &source_text,
+                    &translated_text,
+                    "auto",
+                    &resolved_target,
+                    TranslateMode::Screenshot,
+                    &model,
+                )
+                .map_err(|e| e.to_string())?;
+            (Some(id), fav)
         } else {
-            None
+            (None, false)
         }
     } else {
-        None
+        (None, false)
     };
 
     Ok(ScreenshotTranslateResult {
         blocks,
         model,
         history_id,
+        is_favorite,
     })
 }
 

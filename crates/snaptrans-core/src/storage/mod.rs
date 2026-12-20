@@ -19,7 +19,7 @@ const KEY_SHORTCUT_TOGGLE_MAIN: &str = "shortcut_toggle_main";
 const KEY_AUTO_CHECK_UPDATES: &str = "auto_check_updates";
 const KEY_IGNORED_UPDATE_VERSION: &str = "ignored_update_version";
 
-/// 基于 SQLite 的本地持久化存储，管理设置、翻译历史与生词本
+/// 基于 SQLite 的本地持久化存储，管理设置、翻译历史与收藏
 pub struct Storage {
     conn: Mutex<Connection>,
 }
@@ -132,7 +132,69 @@ impl Storage {
         Ok(())
     }
 
-    /// 写入一条新的翻译历史记录并返回自增 ID
+    /// 写入或更新翻译记录（按忽略大小写与首尾空白的原文 + 目标语言 + 模式去重），返回 `(记录 ID, 是否已收藏)`
+    pub fn upsert_history(
+        &self,
+        source_text: &str,
+        translated_text: &str,
+        source_lang: &str,
+        target_lang: &str,
+        mode: TranslateMode,
+        model: &str,
+    ) -> Result<(i64, bool), CoreError> {
+        let mut conn = self.conn.lock().map_err(|e| CoreError::Storage(e.to_string()))?;
+        let tx = conn.transaction()?;
+        let created_at = Utc::now().to_rfc3339();
+        let mode_str = mode.as_str();
+
+        let existing: Option<(i64, i64)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, is_favorite FROM translate_history
+                 WHERE LOWER(TRIM(source_text)) = LOWER(TRIM(?1))
+                   AND target_lang = ?2
+                   AND mode = ?3
+                 ORDER BY is_favorite DESC, id DESC
+                 LIMIT 1",
+            )?;
+            let mut rows = stmt.query(params![source_text, target_lang, mode_str])?;
+            if let Some(row) = rows.next()? {
+                Some((row.get(0)?, row.get(1)?))
+            } else {
+                None
+            }
+        };
+
+        let result = if let Some((existing_id, existing_fav)) = existing {
+            tx.execute(
+                "UPDATE translate_history
+                 SET source_text = ?1, translated_text = ?2, source_lang = ?3, model = ?4, created_at = ?5
+                 WHERE id = ?6",
+                params![source_text, translated_text, source_lang, model, created_at, existing_id],
+            )?;
+            (existing_id, existing_fav != 0)
+        } else {
+            tx.execute(
+                "INSERT INTO translate_history
+                 (source_text, translated_text, source_lang, target_lang, mode, model, is_favorite, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
+                params![
+                    source_text,
+                    translated_text,
+                    source_lang,
+                    target_lang,
+                    mode_str,
+                    model,
+                    created_at
+                ],
+            )?;
+            (tx.last_insert_rowid(), false)
+        };
+
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// 写入或更新翻译历史记录并返回记录 ID（兼容 FFI 与既有调用方）
     pub fn insert_history(
         &self,
         source_text: &str,
@@ -142,26 +204,11 @@ impl Storage {
         mode: TranslateMode,
         model: &str,
     ) -> Result<i64, CoreError> {
-        let conn = self.conn.lock().map_err(|e| CoreError::Storage(e.to_string()))?;
-        let created_at = Utc::now().to_rfc3339();
-        conn.execute(
-            "INSERT INTO translate_history
-             (source_text, translated_text, source_lang, target_lang, mode, model, is_favorite, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
-            params![
-                source_text,
-                translated_text,
-                source_lang,
-                target_lang,
-                mode.as_str(),
-                model,
-                created_at
-            ],
-        )?;
-        Ok(conn.last_insert_rowid())
+        self.upsert_history(source_text, translated_text, source_lang, target_lang, mode, model)
+            .map(|(id, _)| id)
     }
 
-    /// 查询历史记录或生词本，支持关键词模糊匹配
+    /// 查询历史记录或收藏列表，支持关键词模糊匹配，按最近更新时间倒序排列
     pub fn list_history(
         &self,
         keyword: Option<&str>,
@@ -169,7 +216,7 @@ impl Storage {
         limit: usize,
     ) -> Result<Vec<HistoryRecord>, CoreError> {
         let conn = self.conn.lock().map_err(|e| CoreError::Storage(e.to_string()))?;
-        let limit = limit.clamp(1, 500) as i64;
+        let limit = limit.clamp(1, 2000) as i64;
         let kw = keyword.map(str::trim).filter(|s| !s.is_empty());
 
         let (sql, like_pattern) = match (only_favorites, kw) {
@@ -177,27 +224,27 @@ impl Storage {
                 "SELECT id, source_text, translated_text, source_lang, target_lang, mode, model, is_favorite, created_at
                  FROM translate_history
                  WHERE is_favorite = 1 AND (source_text LIKE ?1 OR translated_text LIKE ?1)
-                 ORDER BY id DESC LIMIT ?2",
+                 ORDER BY created_at DESC, id DESC LIMIT ?2",
                 Some(format!("%{k}%")),
             ),
             (true, None) => (
                 "SELECT id, source_text, translated_text, source_lang, target_lang, mode, model, is_favorite, created_at
                  FROM translate_history
                  WHERE is_favorite = 1
-                 ORDER BY id DESC LIMIT ?1",
+                 ORDER BY created_at DESC, id DESC LIMIT ?1",
                 None,
             ),
             (false, Some(k)) => (
                 "SELECT id, source_text, translated_text, source_lang, target_lang, mode, model, is_favorite, created_at
                  FROM translate_history
                  WHERE source_text LIKE ?1 OR translated_text LIKE ?1
-                 ORDER BY id DESC LIMIT ?2",
+                 ORDER BY created_at DESC, id DESC LIMIT ?2",
                 Some(format!("%{k}%")),
             ),
             (false, None) => (
                 "SELECT id, source_text, translated_text, source_lang, target_lang, mode, model, is_favorite, created_at
                  FROM translate_history
-                 ORDER BY id DESC LIMIT ?1",
+                 ORDER BY created_at DESC, id DESC LIMIT ?1",
                 None,
             ),
         };
@@ -333,6 +380,43 @@ mod tests {
         storage.delete_history(id2).unwrap();
         storage.delete_history(id1).unwrap();
         assert!(storage.list_history(None, false, 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn upsert_history_deduplicates_and_preserves_favorite() {
+        let storage = Storage::open_in_memory().unwrap();
+        let (id1, fav1) = storage
+            .upsert_history("Hello", "你好", "en", "zh-CN", TranslateMode::Word, DEFAULT_GEMINI_MODEL)
+            .unwrap();
+        assert!(!fav1);
+        assert!(storage.toggle_favorite(id1).unwrap());
+
+        // 相同内容（忽略大小写与首尾空白）+ 同目标语言 + 同模式应复用记录并保留收藏状态
+        let (id2, fav2) = storage
+            .upsert_history(
+                "  hello ",
+                "你好（新版）",
+                "en",
+                "zh-CN",
+                TranslateMode::Word,
+                DEFAULT_GEMINI_MODEL,
+            )
+            .unwrap();
+        assert_eq!(id2, id1);
+        assert!(fav2);
+
+        let list = storage.list_history(None, false, 50).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].translated_text, "你好（新版）");
+        assert!(list[0].is_favorite);
+
+        // 不同目标语言应视为独立记录
+        let (id3, fav3) = storage
+            .upsert_history("Hello", "こんにちは", "en", "ja", TranslateMode::Word, DEFAULT_GEMINI_MODEL)
+            .unwrap();
+        assert_ne!(id3, id1);
+        assert!(!fav3);
+        assert_eq!(storage.list_history(None, false, 50).unwrap().len(), 2);
     }
 
     #[test]

@@ -53,8 +53,12 @@ pub enum TranslateStreamEvent {
     Started { resolved_mode: TranslateMode },
     /// 模型增量输出的译文片段
     Delta { text: String },
-    /// 翻译完成并已写入历史记录
-    Completed { full_text: String, history_id: i64 },
+    /// 翻译完成并已写入历史记录（含是否继承已有收藏状态）
+    Completed {
+        full_text: String,
+        history_id: i64,
+        is_favorite: bool,
+    },
     /// 翻译过程中发生错误
     Error { message: String },
 }

@@ -16,7 +16,7 @@ export interface TranslateRequest {
 export type TranslateStreamEvent =
   | { type: 'started'; resolved_mode: TranslateMode }
   | { type: 'delta'; text: string }
-  | { type: 'completed'; full_text: string; history_id: number }
+  | { type: 'completed'; full_text: string; history_id: number; is_favorite?: boolean }
   | { type: 'error'; message: string };
 
 /** 翻译历史与生词本记录 */
@@ -67,6 +67,7 @@ export interface ScreenshotTranslateResult {
   blocks: TranslatedBlock[];
   model: string;
   historyId: number | null;
+  isFavorite?: boolean;
 }
 
 /** 相对比例裁剪框（各分量 0–1） */
