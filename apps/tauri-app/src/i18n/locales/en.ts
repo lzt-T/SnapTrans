@@ -167,10 +167,10 @@ export const en: TranslationSchema = {
   },
   capture: {
     previewAlt: 'Screen preview',
-    overlayHint: 'Drag to select an area and release to translate · Esc or right-click to cancel',
   },
   popup: {
     targetLangAria: 'Target language',
+    backToPinTitle: 'Back to frameless image pin',
     overlayViewTitle: 'Image overlay view',
     overlayUnavailableTitle: 'No bounding boxes available; switched to text view',
     overlayLabel: 'Image',

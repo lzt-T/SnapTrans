@@ -165,10 +165,10 @@ export const zhCN = {
   },
   capture: {
     previewAlt: '屏幕预览',
-    overlayHint: '拖动鼠标框选区域，松手即译 · Esc 或右键取消',
   },
   popup: {
     targetLangAria: '目标语言',
+    backToPinTitle: '返回无边框原图贴图',
     overlayViewTitle: '原图贴字视图',
     overlayUnavailableTitle: '当前结果无位置信息，已切换文本对照',
     overlayLabel: '原图',

@@ -1,6 +1,10 @@
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod capture;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod capture_overlay;
 mod i18n;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod pin;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod tray;
 mod updater;
@@ -20,10 +24,10 @@ use snaptrans_core::{
     DEFAULT_LIVE_TRANSLATE_MODEL,
 };
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use capture::{crop_pending_capture, CropRatio, CroppedCapture, PendingCapture, ScreenCapturer, XcapCapturer};
+use capture::{CropRatio, PendingCapture};
 
 /// 移动端占位裁剪比例类型（桌面截图命令在移动端仅返回不支持错误）
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -50,7 +54,7 @@ pub struct AppState {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub pending_capture: Mutex<Option<PendingCapture>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub last_crop: Mutex<Option<CroppedCapture>>,
+    pub pin_manager: pin::PinManager,
 }
 
 /// 从 `AppState` 读取当前生效的界面语言
@@ -69,7 +73,7 @@ pub(crate) fn current_locale(app: &AppHandle) -> AppLocale {
         .unwrap_or_else(AppLocale::detect_system)
 }
 
-/// 桌面端退出前统一清理：停止活跃语音会话、注销全局快捷键并解除驻留退出拦截
+/// 桌面端退出前统一清理：停止活跃语音会话、销毁全部贴图与预热槽、注销全局快捷键并解除退出拦截
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn prepare_for_quit(app: &AppHandle) {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
@@ -82,6 +86,7 @@ pub fn prepare_for_quit(app: &AppHandle) {
             }
         }
     }
+    pin::destroy_all_pins_and_warm_slots(app);
     let _ = app.global_shortcut().unregister_all();
 }
 
@@ -274,9 +279,9 @@ fn clear_history(keep_favorites: bool, state: State<'_, AppState>) -> Result<(),
         .map_err(|e| e.localized(locale))
 }
 
-/// 禁用 Windows DWM 窗口打开放大/关闭缩小系统动画，避免全屏遮罩出现缩放重影跳动
+/// 禁用 Windows DWM 窗口打开放大/关闭缩小系统动画，避免全屏遮罩与无边框贴图出现缩放重影跳动
 #[cfg(target_os = "windows")]
-fn disable_window_transitions(win: &tauri::WebviewWindow) {
+pub(crate) fn disable_window_transitions(win: &tauri::WebviewWindow) {
     #[link(name = "dwmapi")]
     extern "system" {
         fn DwmSetWindowAttribute(
@@ -302,120 +307,12 @@ fn disable_window_transitions(win: &tauri::WebviewWindow) {
 }
 
 #[cfg(all(not(target_os = "windows"), not(any(target_os = "android", target_os = "ios"))))]
-fn disable_window_transitions(_win: &tauri::WebviewWindow) {}
+pub(crate) fn disable_window_transitions(_win: &tauri::WebviewWindow) {}
 
-/// 触发桌面端截图捕获并拉起全屏冻结框选遮罩
+/// 触发桌面端截图捕获并拉起平台对应的全屏冻结框选遮罩
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn start_screenshot_capture(app: &AppHandle) -> Result<(), String> {
-    let locale = current_locale(app);
-    let cursor_pos = app
-        .cursor_position()
-        .ok()
-        .map(|pos| (pos.x.round() as i32, pos.y.round() as i32));
-
-    let capturer = XcapCapturer;
-    let pending = capturer.capture_at_cursor(cursor_pos, locale)?;
-    let phys_x = pending.monitor_x;
-    let phys_y = pending.monitor_y;
-    let phys_w = pending.raw_image.width();
-    let phys_h = pending.raw_image.height();
-    let logical_w = pending.logical_width;
-    let logical_h = pending.logical_height;
-
-    let state = app.state::<AppState>();
-    {
-        let mut slot = state
-            .pending_capture
-            .lock()
-            .map_err(|e| i18n::capture_state_lock_error(locale, &e.to_string()))?;
-        *slot = Some(pending);
-    }
-
-    if let Some(old_capture) = app.get_webview_window("capture") {
-        let _ = old_capture.hide();
-        let _ = old_capture.close();
-    }
-
-    // 先以透明隐藏态创建遮罩窗，禁用 DWM 动画并按物理像素 1:1 对齐真实显示器
-    let capture_url = format!("index.html?view=capture&lang={}", locale.as_bcp47());
-    let win = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App(capture_url.into()))
-        .title(i18n::window_title_capture(locale))
-        .position(f64::from(phys_x), f64::from(phys_y))
-        .inner_size(logical_w, logical_h)
-        .decorations(false)
-        .transparent(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .shadow(false)
-        .visible(false)
-        .build()
-        .map_err(|e| i18n::create_capture_window_failed(locale, &e.to_string()))?;
-
-    disable_window_transitions(&win);
-    let _ = win.set_position(tauri::PhysicalPosition::new(phys_x, phys_y));
-    let _ = win.set_size(tauri::PhysicalSize::new(phys_w, phys_h));
-
-    Ok(())
-}
-
-/// 桌面端创建或更新独立紧凑截图翻译浮窗（必须在非主线程调用）
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn open_popup_window(
-    app: &AppHandle,
-    anchor_x: f64,
-    anchor_y: f64,
-    crop_w: u32,
-    crop_h: u32,
-) -> Result<(), String> {
-    if let Some(old_popup) = app.get_webview_window("popup") {
-        let _ = old_popup.close();
-    }
-
-    let settings = app
-        .try_state::<AppState>()
-        .and_then(|s| s.storage.get_settings().ok());
-    let theme = settings
-        .as_ref()
-        .map(|st| st.theme.clone())
-        .unwrap_or_else(|| "system".to_string());
-    let locale = settings
-        .as_ref()
-        .map(|st| AppLocale::resolve(&st.language))
-        .unwrap_or_else(AppLocale::detect_system);
-
-    let popup_bg = match theme.as_str() {
-        "light" => tauri::window::Color(250, 250, 249, 255),
-        _ => tauri::window::Color(9, 9, 11, 255),
-    };
-
-    let win_w = (f64::from(crop_w) + 32.0).clamp(440.0, 720.0);
-    let win_h = (f64::from(crop_h) + 110.0).clamp(320.0, 620.0);
-
-    let popup_url = format!("index.html?view=popup&theme={theme}&lang={}", locale.as_bcp47());
-    let mut builder = WebviewWindowBuilder::new(app, "popup", WebviewUrl::App(popup_url.into()))
-        .title(i18n::window_title_popup(locale))
-        .inner_size(win_w, win_h)
-        .min_inner_size(340.0, 240.0)
-        .decorations(false)
-        .background_color(popup_bg)
-        .always_on_top(true);
-
-    if anchor_x <= 0.0 && anchor_y <= 0.0 {
-        builder = builder.center();
-    } else {
-        builder = builder.position(anchor_x.max(0.0), anchor_y.max(0.0));
-    }
-
-    // 先以隐藏态创建浮窗并禁用 DWM 系统动画，避免与 CSS 动效叠加重影
-    let win = builder
-        .visible(false)
-        .build()
-        .map_err(|e| i18n::create_popup_window_failed(locale, &e.to_string()))?;
-
-    disable_window_transitions(&win);
-
-    Ok(())
+    capture_overlay::start_capture_overlay(app)
 }
 
 /// 供主窗口按钮手动触发截图翻译
@@ -453,72 +350,151 @@ fn get_capture_preview(state: State<'_, AppState>) -> Result<Response, String> {
     }
 }
 
-/// 提交比例选区：裁剪原始无损图、释放整屏缓存，并异步销毁遮罩窗、打开结果浮窗
+/// 提交 WebView 框选比例区域（非 Windows 端使用）：裁剪并激活无边框贴图
 #[tauri::command]
 async fn commit_capture_crop(
     ratio: CropRatio,
-    anchor_x: f64,
-    anchor_y: f64,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let locale = locale_from_state(&state);
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(all(not(target_os = "windows"), not(any(target_os = "android", target_os = "ios"))))]
     {
-        let pending = {
-            let mut guard = state
-                .pending_capture
-                .lock()
-                .map_err(|e| i18n::capture_state_lock_error(locale, &e.to_string()))?;
-            guard
-                .take()
-                .ok_or_else(|| i18n::no_pending_capture(locale).to_string())?
-        };
-
-        let cropped = crop_pending_capture(pending, ratio, locale)?;
-        let crop_w = cropped.width;
-        let crop_h = cropped.height;
-
-        {
-            let mut crop_guard = state
-                .last_crop
-                .lock()
-                .map_err(|e| i18n::crop_cache_lock_error(locale, &e.to_string()))?;
-            *crop_guard = Some(cropped);
-        }
-
-        // 先保持遮罩窗冻结定格，后台创建隐藏浮窗；待浮窗首帧就绪后由 present_popup_window 原子替换，消除松手断层闪烁
-        let app_clone = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(err) = open_popup_window(&app_clone, anchor_x, anchor_y, crop_w, crop_h) {
-                eprintln!("[SnapTrans] {err}");
-                if let Some(cap_win) = app_clone.get_webview_window("capture") {
-                    let _ = cap_win.close();
-                }
-            }
-        });
-        return Ok(());
+        return capture_overlay::commit_webview_crop(&app, ratio);
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(any(target_os = "windows", target_os = "android", target_os = "ios"))]
     {
-        let _ = (ratio, anchor_x, anchor_y, app);
+        let _ = (ratio, app);
         Err(i18n::platform_unsupported(locale).to_string())
     }
 }
 
-/// 原子切换窗口：在浮窗首帧准备完毕后立即显示浮窗并关闭背后的遮罩窗
+/// 取消 WebView 框选：立即释放整屏缓存并隐藏遮罩槽（非 Windows 端使用）
 #[tauri::command]
-async fn present_popup_window(app: AppHandle) -> Result<(), String> {
+async fn cancel_capture(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    #[cfg(all(not(target_os = "windows"), not(any(target_os = "android", target_os = "ios"))))]
+    {
+        capture_overlay::cancel_webview_capture(&app);
+        let _ = state;
+    }
+    #[cfg(any(target_os = "windows", target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state);
+    }
+    Ok(())
+}
+
+/// 返回指定贴图 ID 的裁剪图 JPEG 二进制字节
+#[tauri::command]
+fn get_pin_image(pin_id: String, state: State<'_, AppState>) -> Result<Response, String> {
+    let locale = locale_from_state(&state);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        if let Some(popup_win) = app.get_webview_window("popup") {
-            let _ = popup_win.show();
-            let _ = popup_win.set_focus();
-        }
-        if let Some(cap_win) = app.get_webview_window("capture") {
-            let _ = cap_win.hide();
-            let _ = cap_win.close();
-        }
+        let bytes = state
+            .pin_manager
+            .get_jpeg_bytes(&pin_id)
+            .ok_or_else(|| i18n::pin_not_found(locale).to_string())?;
+        return Ok(Response::new(bytes));
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = pin_id;
+        Err(i18n::platform_unsupported(locale).to_string())
+    }
+}
+
+/// 显示并聚焦已就绪的指定贴图窗口
+#[tauri::command]
+async fn present_pin_window(pin_id: String, app: AppHandle) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        pin::present_pin_window(&app, &pin_id);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (pin_id, app);
+    }
+    Ok(())
+}
+
+/// 设置指定贴图透明度（0.3–1.0），返回值指示是否已由平台原生层处理
+#[tauri::command]
+async fn set_pin_opacity(
+    pin_id: String,
+    opacity: f64,
+    app: AppHandle,
+) -> Result<bool, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        return pin::set_pin_opacity(&app, &pin_id, opacity);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (pin_id, opacity, app);
+        Ok(false)
+    }
+}
+
+/// 按显示器工作区夹紧后的逻辑尺寸调整指定贴图大小（滚轮缩放）
+#[tauri::command]
+async fn resize_pin_window(
+    pin_id: String,
+    width: f64,
+    height: f64,
+    app: AppHandle,
+) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        return pin::resize_pin_window(&app, &pin_id, width, height);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (pin_id, width, height, app);
+        Ok(())
+    }
+}
+
+/// 调整指定贴图逻辑位置与尺寸（用于文本对照/异常态自动展开及精确恢复原 1:1 几何）
+#[tauri::command]
+async fn set_pin_geometry(
+    pin_id: String,
+    x: Option<f64>,
+    y: Option<f64>,
+    width: f64,
+    height: f64,
+    app: AppHandle,
+) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        return pin::set_pin_geometry(&app, &pin_id, x, y, width, height);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (pin_id, x, y, width, height, app);
+        Ok(())
+    }
+}
+
+/// 关闭指定贴图窗口并释放其独立裁剪缓存
+#[tauri::command]
+async fn close_pin(pin_id: String, app: AppHandle) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        pin::close_pin_window(&app, &pin_id);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (pin_id, app);
+    }
+    Ok(())
+}
+
+/// 关闭全部活跃贴图窗口并释放缓存
+#[tauri::command]
+async fn close_all_pins(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        pin::close_all_active_pins(&app);
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -527,53 +503,33 @@ async fn present_popup_window(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 取消框选：立即释放整屏缓存并异步关闭遮罩窗
+/// 弹出不受小贴图窗口边界裁剪的原生操作系统右键菜单
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
-async fn cancel_capture(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        if let Ok(mut guard) = state.pending_capture.lock() {
-            let _ = guard.take();
-        }
-        let app_clone = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Some(cap_win) = app_clone.get_webview_window("capture") {
-                let _ = cap_win.hide();
-                let _ = cap_win.close();
-            }
-        });
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = (app, state);
-    }
-    Ok(())
+fn show_pin_context_menu(
+    pin_id: String,
+    hit_block_index: Option<usize>,
+    snapshot: pin::PinContextMenuSnapshot,
+    app: AppHandle,
+) -> Result<(), String> {
+    pin::show_pin_context_menu(&app, &pin_id, hit_block_index, snapshot)
 }
 
-/// 返回最近一次裁剪图的 JPEG 二进制供结果浮窗原图重绘使用
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
-fn get_popup_image(state: State<'_, AppState>) -> Result<Response, String> {
-    let locale = locale_from_state(&state);
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        let guard = state
-            .last_crop
-            .lock()
-            .map_err(|e| i18n::crop_cache_lock_error(locale, &e.to_string()))?;
-        let crop = guard
-            .as_ref()
-            .ok_or_else(|| i18n::crop_not_found(locale).to_string())?;
-        return Ok(Response::new(crop.jpeg_bytes.clone()));
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        Err(i18n::platform_unsupported(locale).to_string())
-    }
+fn show_pin_context_menu(
+    _pin_id: String,
+    _hit_block_index: Option<usize>,
+    _snapshot: serde_json::Value,
+    app: AppHandle,
+) -> Result<(), String> {
+    Err(i18n::platform_unsupported(current_locale(&app)).to_string())
 }
 
-/// 调用模型无关截图翻译策略执行段落级识图翻译并归档到历史记录
+/// 调用模型无关截图翻译策略执行指定贴图的段落级识图翻译并归档到历史记录
 #[tauri::command]
 async fn translate_screenshot(
+    pin_id: String,
     target_lang: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ScreenshotTranslateResult, String> {
@@ -590,18 +546,14 @@ async fn translate_screenshot(
     let image_jpeg_base64 = {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
-            let guard = state
-                .last_crop
-                .lock()
-                .map_err(|e| i18n::crop_cache_lock_error(locale, &e.to_string()))?;
-            guard
-                .as_ref()
-                .ok_or_else(|| i18n::pending_crop_not_found(locale).to_string())?
-                .jpeg_base64
-                .clone()
+            state
+                .pin_manager
+                .get_jpeg_base64(&pin_id)
+                .ok_or_else(|| i18n::pin_not_found(locale).to_string())?
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
+            let _ = pin_id;
             return Err(i18n::platform_screenshot_translate_unsupported(locale).to_string());
         }
     };
@@ -861,7 +813,12 @@ pub fn run() {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 pending_capture: Mutex::new(None),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                last_crop: Mutex::new(None),
+                pin_manager: pin::PinManager::new(),
+            });
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            app.on_menu_event(|app_handle, event| {
+                let _ = pin::handle_context_menu_event(app_handle, event.id().as_ref());
             });
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -894,9 +851,15 @@ pub fn run() {
             trigger_screenshot,
             get_capture_preview,
             commit_capture_crop,
-            present_popup_window,
             cancel_capture,
-            get_popup_image,
+            get_pin_image,
+            present_pin_window,
+            set_pin_opacity,
+            resize_pin_window,
+            set_pin_geometry,
+            close_pin,
+            close_all_pins,
+            show_pin_context_menu,
             translate_screenshot,
             start_voice_session,
             push_voice_audio,

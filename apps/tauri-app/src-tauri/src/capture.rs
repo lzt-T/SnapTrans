@@ -139,7 +139,15 @@ pub fn crop_pending_capture(
         return Err(i18n::selection_too_small(locale).to_string());
     }
 
-    let mut cropped = image::imageops::crop_imm(&pending.raw_image, x, y, w, h).to_image();
+    let cropped = image::imageops::crop_imm(&pending.raw_image, x, y, w, h).to_image();
+    encode_cropped_rgba(cropped, locale)
+}
+
+/// 对已裁剪的 RGBA 图像执行等比上限缩放、JPEG 压缩与 Base64 编码，供原生与 WebView 遮罩复用
+pub fn encode_cropped_rgba(mut cropped: RgbaImage, locale: AppLocale) -> Result<CroppedCapture, String> {
+    if cropped.width() == 0 || cropped.height() == 0 {
+        return Err(i18n::invalid_capture_size(locale).to_string());
+    }
 
     // 长边超过上限时等比缩小，控制传输耗时与模型输入开销
     let max_edge = cropped.width().max(cropped.height());
@@ -163,14 +171,20 @@ pub fn crop_pending_capture(
     })
 }
 
-/// 将 RGBA 图像编码为 RGB JPEG 字节数组
+/// 将 RGBA 图像直接切片转为 RGB 并编码 JPEG，避免整屏 `clone()` 带来的大内存拷贝
 fn encode_rgba_to_jpeg(img: &RgbaImage, quality: u8, locale: AppLocale) -> Result<Vec<u8>, String> {
-    let rgb = image::DynamicImage::ImageRgba8(img.clone()).to_rgb8();
+    let width = img.width();
+    let height = img.height();
+    let raw = img.as_raw();
+    let mut rgb = Vec::with_capacity((width as usize) * (height as usize) * 3);
+    for px in raw.chunks_exact(4) {
+        rgb.extend_from_slice(&px[..3]);
+    }
     let mut out = Vec::new();
     let mut cursor = Cursor::new(&mut out);
     let mut encoder = JpegEncoder::new_with_quality(&mut cursor, quality);
     encoder
-        .encode(&rgb, rgb.width(), rgb.height(), ColorType::Rgb8.into())
+        .encode(&rgb, width, height, ColorType::Rgb8.into())
         .map_err(|e| i18n::image_encode_failed(locale, &e.to_string()))?;
     Ok(out)
 }

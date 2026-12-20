@@ -15,6 +15,143 @@ pub fn tray_screenshot(locale: AppLocale) -> &'static str {
     }
 }
 
+/// 托盘「关闭全部贴图」菜单文案（活跃数量大于 0 时展示数量）
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn tray_close_all_pins(locale: AppLocale, count: usize) -> String {
+    match (locale, count) {
+        (AppLocale::ZhCn, 0) => "关闭全部贴图".to_string(),
+        (AppLocale::ZhCn, n) => format!("关闭全部贴图 ({n})"),
+        (AppLocale::En, 0) => "Close All Pins".to_string(),
+        (AppLocale::En, n) => format!("Close All Pins ({n})"),
+    }
+}
+
+/// 贴图原生右键菜单文案
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_copy_block(locale: AppLocale) -> &'static str {
+    match locale {
+        AppLocale::ZhCn => "复制此段译文",
+        AppLocale::En => "Copy This Paragraph",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_copy_all(locale: AppLocale) -> &'static str {
+    match locale {
+        AppLocale::ZhCn => "复制全部译文 (Ctrl+C)",
+        AppLocale::En => "Copy All Translations (Ctrl+C)",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_peek_original(locale: AppLocale, peeking: bool) -> &'static str {
+    match (locale, peeking) {
+        (AppLocale::ZhCn, false) => "查看原图",
+        (AppLocale::ZhCn, true) => "显示译文",
+        (AppLocale::En, false) => "Peek Original",
+        (AppLocale::En, true) => "Show Translation",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_switch_view(locale: AppLocale, current_is_overlay: bool) -> &'static str {
+    match (locale, current_is_overlay) {
+        (AppLocale::ZhCn, true) => "切换为文本对照",
+        (AppLocale::ZhCn, false) => "切回原图贴字",
+        (AppLocale::En, true) => "Switch to Text Compare",
+        (AppLocale::En, false) => "Back to Image Overlay",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_target_language(locale: AppLocale) -> &'static str {
+    match locale {
+        AppLocale::ZhCn => "目标语言",
+        AppLocale::En => "Target Language",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_toggle_favorite(locale: AppLocale, is_favorite: bool) -> &'static str {
+    match (locale, is_favorite) {
+        (AppLocale::ZhCn, false) => "加入生词本",
+        (AppLocale::ZhCn, true) => "移出生词本",
+        (AppLocale::En, false) => "Add to Favorites",
+        (AppLocale::En, true) => "Remove from Favorites",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_always_on_top(locale: AppLocale) -> &'static str {
+    match locale {
+        AppLocale::ZhCn => "置顶显示",
+        AppLocale::En => "Always on Top",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_close_pin(locale: AppLocale) -> &'static str {
+    match locale {
+        AppLocale::ZhCn => "关闭贴图 (Esc)",
+        AppLocale::En => "Close Pin (Esc)",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn ctx_close_all_pins(locale: AppLocale) -> &'static str {
+    match locale {
+        AppLocale::ZhCn => "关闭全部贴图",
+        AppLocale::En => "Close All Pins",
+    }
+}
+
+/// 原生右键菜单中的目标语言展示名称
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn language_label_for_menu(locale: AppLocale, code: &str) -> &'static str {
+    match (locale, code) {
+        (AppLocale::ZhCn, "zh-CN") => "简体中文",
+        (AppLocale::ZhCn, "en") => "英语",
+        (AppLocale::ZhCn, "ja") => "日语",
+        (AppLocale::ZhCn, "ko") => "韩语",
+        (AppLocale::ZhCn, "fr") => "法语",
+        (AppLocale::ZhCn, "de") => "德语",
+        (AppLocale::ZhCn, "es") => "西班牙语",
+        (AppLocale::En, "zh-CN") => "Simplified Chinese",
+        (AppLocale::En, "en") => "English",
+        (AppLocale::En, "ja") => "Japanese",
+        (AppLocale::En, "ko") => "Korean",
+        (AppLocale::En, "fr") => "French",
+        (AppLocale::En, "de") => "German",
+        (AppLocale::En, "es") => "Spanish",
+        _ => "Unknown",
+    }
+}
+
+/// 贴图窗口与状态相关错误
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn create_pin_window_failed(locale: AppLocale, detail: &str) -> String {
+    match locale {
+        AppLocale::ZhCn => format!("创建翻译贴图窗口失败：{detail}"),
+        AppLocale::En => format!("Failed to create pin window: {detail}"),
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn pin_not_found(locale: AppLocale) -> &'static str {
+    match locale {
+        AppLocale::ZhCn => "未找到对应的翻译贴图数据",
+        AppLocale::En => "Corresponding translation pin data not found",
+    }
+}
+
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn native_capture_window_failed(locale: AppLocale) -> &'static str {
+    match locale {
+        AppLocale::ZhCn => "创建原生截图遮罩窗口失败",
+        AppLocale::En => "Failed to create native capture overlay window",
+    }
+}
+
 pub fn tray_check_update(locale: AppLocale) -> &'static str {
     match locale {
         AppLocale::ZhCn => "检查更新",
@@ -199,7 +336,7 @@ pub fn pending_crop_not_found(locale: AppLocale) -> &'static str {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "windows", target_os = "android", target_os = "ios"))]
 pub fn platform_unsupported(locale: AppLocale) -> &'static str {
     match locale {
         AppLocale::ZhCn => "当前平台不支持",
@@ -416,5 +553,32 @@ pub fn updater_save_file_failed(locale: AppLocale, detail: &str) -> String {
     match locale {
         AppLocale::ZhCn => format!("保存安装包失败：{detail}"),
         AppLocale::En => format!("Failed to save installer file: {detail}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_close_all_pins_formats_count_by_locale() {
+        assert_eq!(tray_close_all_pins(AppLocale::ZhCn, 0), "关闭全部贴图");
+        assert_eq!(tray_close_all_pins(AppLocale::ZhCn, 3), "关闭全部贴图 (3)");
+        assert_eq!(tray_close_all_pins(AppLocale::En, 0), "Close All Pins");
+        assert_eq!(tray_close_all_pins(AppLocale::En, 2), "Close All Pins (2)");
+    }
+
+    #[test]
+    fn context_menu_labels_are_localized() {
+        assert_eq!(ctx_copy_block(AppLocale::ZhCn), "复制此段译文");
+        assert_eq!(ctx_copy_block(AppLocale::En), "Copy This Paragraph");
+        assert_eq!(ctx_peek_original(AppLocale::ZhCn, false), "查看原图");
+        assert_eq!(ctx_peek_original(AppLocale::ZhCn, true), "显示译文");
+        assert_eq!(ctx_switch_view(AppLocale::En, true), "Switch to Text Compare");
+        assert_eq!(ctx_switch_view(AppLocale::En, false), "Back to Image Overlay");
+        assert_eq!(ctx_toggle_favorite(AppLocale::ZhCn, false), "加入生词本");
+        assert_eq!(ctx_toggle_favorite(AppLocale::ZhCn, true), "移出生词本");
+        assert_eq!(language_label_for_menu(AppLocale::ZhCn, "ja"), "日语");
+        assert_eq!(language_label_for_menu(AppLocale::En, "ja"), "Japanese");
     }
 }

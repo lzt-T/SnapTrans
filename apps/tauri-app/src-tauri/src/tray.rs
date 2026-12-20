@@ -12,13 +12,15 @@ use crate::AppState;
 /// 系统托盘菜单项标识
 const MENU_OPEN_MAIN: &str = "open_main";
 const MENU_SCREENSHOT: &str = "screenshot";
+const MENU_CLOSE_ALL_PINS: &str = "close_all_pins";
 const MENU_CHECK_UPDATE: &str = "check_update";
 const MENU_QUIT: &str = "quit";
 
-/// 持有桌面端托盘全部 4 个菜单项引用，便于语言切换时原地刷新
+/// 持有桌面端托盘全部 5 个菜单项引用，便于语言切换与贴图计数变化时原地刷新
 pub struct TrayMenuItems {
     pub open_main: MenuItem<Wry>,
     pub screenshot: MenuItem<Wry>,
+    pub close_all_pins: MenuItem<Wry>,
     pub check_update: MenuItem<Wry>,
     pub quit: MenuItem<Wry>,
 }
@@ -58,18 +60,45 @@ pub fn set_update_menu_label(app: &AppHandle, available_version: Option<&str>) {
     }
 }
 
-/// 按指定界面语言原地刷新全部 4 个托盘菜单项文案
+/// 根据当前活跃贴图数量刷新托盘「关闭全部贴图」文案与启用状态
+pub fn refresh_close_all_pins(app: &AppHandle) {
+    let locale = crate::current_locale(app);
+    let count = app
+        .try_state::<AppState>()
+        .map(|s| s.pin_manager.active_count())
+        .unwrap_or(0);
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(guard) = state.tray_menu_items.lock() {
+            if let Some(items) = guard.as_ref() {
+                let _ = items
+                    .close_all_pins
+                    .set_text(i18n::tray_close_all_pins(locale, count));
+                let _ = items.close_all_pins.set_enabled(count > 0);
+            }
+        }
+    }
+}
+
+/// 按指定界面语言原地刷新全部 5 个托盘菜单项文案及动态贴图计数
 pub fn refresh_tray_labels(app: &AppHandle, locale: AppLocale) {
     let available = active_available_version(app);
     let update_label = match available.as_deref() {
         Some(ver) => i18n::tray_update_available(locale, ver),
         None => i18n::tray_check_update(locale).to_string(),
     };
+    let pin_count = app
+        .try_state::<AppState>()
+        .map(|s| s.pin_manager.active_count())
+        .unwrap_or(0);
     if let Some(state) = app.try_state::<AppState>() {
         if let Ok(guard) = state.tray_menu_items.lock() {
             if let Some(items) = guard.as_ref() {
                 let _ = items.open_main.set_text(i18n::tray_open_main(locale));
                 let _ = items.screenshot.set_text(i18n::tray_screenshot(locale));
+                let _ = items
+                    .close_all_pins
+                    .set_text(i18n::tray_close_all_pins(locale, pin_count));
+                let _ = items.close_all_pins.set_enabled(pin_count > 0);
                 let _ = items.check_update.set_text(update_label);
                 let _ = items.quit.set_text(i18n::tray_quit(locale));
             }
@@ -77,19 +106,27 @@ pub fn refresh_tray_labels(app: &AppHandle, locale: AppLocale) {
     }
 }
 
-/// 初始化系统托盘图标与菜单（「打开主窗口」「截图翻译」「检查更新」「退出」）
+/// 初始化系统托盘图标与菜单（「打开主窗口」「截图翻译」「关闭全部贴图」「检查更新」「退出」）
 pub fn setup_tray(app: &AppHandle, locale: AppLocale) -> Result<(), Box<dyn std::error::Error>> {
     let open_main = MenuItem::with_id(app, MENU_OPEN_MAIN, i18n::tray_open_main(locale), true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, MENU_SCREENSHOT, i18n::tray_screenshot(locale), true, None::<&str>)?;
+    let close_all_pins = MenuItem::with_id(
+        app,
+        MENU_CLOSE_ALL_PINS,
+        i18n::tray_close_all_pins(locale, 0),
+        false,
+        None::<&str>,
+    )?;
     let check_update = MenuItem::with_id(app, MENU_CHECK_UPDATE, i18n::tray_check_update(locale), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, i18n::tray_quit(locale), true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_main, &screenshot, &check_update, &quit])?;
+    let menu = Menu::with_items(app, &[&open_main, &screenshot, &close_all_pins, &check_update, &quit])?;
 
     if let Some(state) = app.try_state::<AppState>() {
         if let Ok(mut guard) = state.tray_menu_items.lock() {
             *guard = Some(TrayMenuItems {
                 open_main: open_main.clone(),
                 screenshot: screenshot.clone(),
+                close_all_pins: close_all_pins.clone(),
                 check_update: check_update.clone(),
                 quit: quit.clone(),
             });
@@ -114,6 +151,12 @@ pub fn setup_tray(app: &AppHandle, locale: AppLocale) -> Result<(), Box<dyn std:
                 let app_clone = app.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = crate::start_screenshot_capture(&app_clone);
+                });
+            }
+            MENU_CLOSE_ALL_PINS => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::pin::close_all_active_pins(&app_clone);
                 });
             }
             MENU_CHECK_UPDATE => {

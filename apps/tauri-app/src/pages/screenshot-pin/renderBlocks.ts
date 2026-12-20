@@ -284,7 +284,13 @@ function pickContrastTextColor(bg: RgbColor): string {
   return lum > 0.45 ? '#18181b' : '#f4f4f5';
 }
 
-/** 混合中英文断行：支持按显式换行与字符宽度自然折行 */
+/** 将段落切分为原子换行单元：保留连续英文/数字/代码词不拆分，空白段与中文字符各自独立 */
+function tokenizeWrapUnits(paragraph: string): string[] {
+  const tokenRegex = /[A-Za-z0-9._:/@#+-]+|\s+|[^\sA-Za-z0-9._:/@#+-]/g;
+  return paragraph.match(tokenRegex) ?? [];
+}
+
+/** 混合中英文词边界断行：优先整词换行，仅当单个词宽超过整行时才退回字符切分 */
 function wrapTextLines(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -299,18 +305,45 @@ function wrapTextLines(
       continue;
     }
 
+    const tokens = tokenizeWrapUnits(para);
     let currentLine = '';
-    for (const char of Array.from(para)) {
-      const candidate = currentLine + char;
-      if (ctx.measureText(candidate).width <= maxWidth || currentLine.length === 0) {
+
+    for (const token of tokens) {
+      const candidate = currentLine + token;
+      if (ctx.measureText(candidate).width <= maxWidth) {
         currentLine = candidate;
+        continue;
+      }
+
+      if (currentLine.length > 0) {
+        lines.push(currentLine.trimEnd());
+        currentLine = '';
+        // 换行后丢弃行首纯空白，保持视觉左对齐整齐
+        if (/^\s+$/.test(token)) {
+          continue;
+        }
+      }
+
+      if (ctx.measureText(token).width <= maxWidth) {
+        currentLine = token;
       } else {
-        lines.push(currentLine);
-        currentLine = char;
+        // 超长无空格单词/命令/URL 才退回逐字符拆分，防止溢出框外
+        let chunk = '';
+        for (const char of Array.from(token)) {
+          const next = chunk + char;
+          if (ctx.measureText(next).width <= maxWidth || chunk.length === 0) {
+            chunk = next;
+          } else {
+            lines.push(chunk);
+            chunk = char;
+          }
+        }
+        currentLine = chunk;
       }
     }
-    if (currentLine) {
-      lines.push(currentLine);
+
+    if (currentLine.trimEnd().length > 0) {
+      lines.push(currentLine.trimEnd());
     }
   }
 

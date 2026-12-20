@@ -65,45 +65,102 @@ export function clearHistory(keepFavorites: boolean): Promise<void> {
   return invoke('clear_history', { keepFavorites });
 }
 
+/** 贴图原生右键菜单状态快照 */
+export interface PinContextMenuSnapshot {
+  viewMode: 'overlay' | 'text';
+  peekingOriginal: boolean;
+  isPinned: boolean;
+  isFavorite: boolean;
+  canUseOverlay: boolean;
+  hasTranslation: boolean;
+  hasHistory: boolean;
+  targetLang: string;
+}
+
+/** 贴图几何更新参数（逻辑坐标与宽高） */
+export interface PinGeometryUpdate {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+}
+
 /** 触发桌面截图捕获并拉起框选遮罩 */
 export function triggerScreenshot(): Promise<void> {
   return invoke('trigger_screenshot');
 }
 
-/** 获取冻结遮罩使用的二进制 JPEG 预览字节 */
+/** 获取冻结遮罩使用的二进制 JPEG 预览字节（非 Windows 回退） */
 export function getCapturePreview(): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>('get_capture_preview');
 }
 
-/** 提交相对比例框选区域，裁剪后弹出结果浮窗 */
-export function commitCaptureCrop(
-  ratio: CropRatio,
-  anchorX: number,
-  anchorY: number,
-): Promise<void> {
-  return invoke('commit_capture_crop', { ratio, anchorX, anchorY });
+/** 提交相对比例框选区域，裁剪后弹出无边框贴图（非 Windows 回退） */
+export function commitCaptureCrop(ratio: CropRatio): Promise<void> {
+  return invoke('commit_capture_crop', { ratio });
 }
 
-/** 取消当前截图框选并释放内存缓存 */
+/** 取消当前截图框选并释放内存缓存（非 Windows 回退） */
 export function cancelCapture(): Promise<void> {
   return invoke('cancel_capture');
 }
 
-/** 原子显示已就绪的结果浮窗并关闭背后的遮罩窗 */
-export function presentPopupWindow(): Promise<void> {
-  return invoke('present_popup_window');
+/** 显示并聚焦指定贴图窗口 */
+export function presentPinWindow(pinId: string): Promise<void> {
+  return invoke('present_pin_window', { pinId });
 }
 
-/** 获取结果浮窗使用的裁剪图二进制 JPEG 字节 */
-export function getPopupImage(): Promise<ArrayBuffer> {
-  return invoke<ArrayBuffer>('get_popup_image');
+/** 获取指定贴图裁剪图的二进制 JPEG 字节 */
+export function getPinImage(pinId: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('get_pin_image', { pinId });
 }
 
-/** 发起段落级截图识别与翻译 */
+/** 设置指定贴图透明度（0.3–1.0），返回 true 表示已由原生窗口层接管 */
+export function setPinOpacity(pinId: string, opacity: number): Promise<boolean> {
+  return invoke<boolean>('set_pin_opacity', { pinId, opacity });
+}
+
+/** 调整指定贴图逻辑尺寸（滚轮缩放） */
+export function resizePinWindow(pinId: string, width: number, height: number): Promise<void> {
+  return invoke('resize_pin_window', { pinId, width, height });
+}
+
+/** 设置指定贴图逻辑位置与尺寸（用于文本对照展开与精确恢复） */
+export function setPinGeometry(pinId: string, geometry: PinGeometryUpdate): Promise<void> {
+  return invoke('set_pin_geometry', {
+    pinId,
+    x: geometry.x ?? null,
+    y: geometry.y ?? null,
+    width: geometry.width,
+    height: geometry.height,
+  });
+}
+
+/** 弹出不受小贴图裁切的原生操作系统右键菜单 */
+export function showPinContextMenu(
+  pinId: string,
+  hitBlockIndex: number | null,
+  snapshot: PinContextMenuSnapshot,
+): Promise<void> {
+  return invoke('show_pin_context_menu', {
+    pinId,
+    hitBlockIndex,
+    snapshot,
+  });
+}
+
+/** 关闭指定贴图并释放其缓存 */
+export function closePin(pinId: string): Promise<void> {
+  return invoke('close_pin', { pinId });
+}
+
+/** 发起指定贴图的段落级截图识别与翻译 */
 export function translateScreenshot(
+  pinId: string,
   targetLang?: string,
 ): Promise<ScreenshotTranslateResult> {
   return invoke<ScreenshotTranslateResult>('translate_screenshot', {
+    pinId,
     targetLang: targetLang || null,
   });
 }
