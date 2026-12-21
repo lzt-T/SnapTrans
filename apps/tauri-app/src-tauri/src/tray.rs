@@ -17,12 +17,20 @@ const MENU_CHECK_UPDATE: &str = "check_update";
 const MENU_QUIT: &str = "quit";
 
 /// 持有桌面端托盘全部 5 个菜单项引用，便于语言切换与贴图计数变化时原地刷新
+#[derive(Clone)]
 pub struct TrayMenuItems {
     pub open_main: MenuItem<Wry>,
     pub screenshot: MenuItem<Wry>,
     pub close_all_pins: MenuItem<Wry>,
     pub check_update: MenuItem<Wry>,
     pub quit: MenuItem<Wry>,
+}
+
+/// 在极短临界区内克隆托盘菜单项句柄并立即释放锁，避免跨主线程阻塞更新菜单时发生 AB-BA 死锁
+fn get_tray_menu_items(app: &AppHandle) -> Option<TrayMenuItems> {
+    let state = app.try_state::<AppState>()?;
+    let guard = state.tray_menu_items.lock().ok()?;
+    guard.clone()
 }
 
 /// 根据更新状态快照判断当前是否应显示「发现新版本」文案
@@ -51,12 +59,8 @@ pub fn set_update_menu_label(app: &AppHandle, available_version: Option<&str>) {
         Some(ver) if !ver.trim().is_empty() => i18n::tray_update_available(locale, ver),
         _ => i18n::tray_check_update(locale).to_string(),
     };
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(guard) = state.tray_menu_items.lock() {
-            if let Some(items) = guard.as_ref() {
-                let _ = items.check_update.set_text(label);
-            }
-        }
+    if let Some(items) = get_tray_menu_items(app) {
+        let _ = items.check_update.set_text(label);
     }
 }
 
@@ -67,15 +71,11 @@ pub fn refresh_close_all_pins(app: &AppHandle) {
         .try_state::<AppState>()
         .map(|s| s.pin_manager.active_count())
         .unwrap_or(0);
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(guard) = state.tray_menu_items.lock() {
-            if let Some(items) = guard.as_ref() {
-                let _ = items
-                    .close_all_pins
-                    .set_text(i18n::tray_close_all_pins(locale, count));
-                let _ = items.close_all_pins.set_enabled(count > 0);
-            }
-        }
+    if let Some(items) = get_tray_menu_items(app) {
+        let _ = items
+            .close_all_pins
+            .set_text(i18n::tray_close_all_pins(locale, count));
+        let _ = items.close_all_pins.set_enabled(count > 0);
     }
 }
 
@@ -90,19 +90,15 @@ pub fn refresh_tray_labels(app: &AppHandle, locale: AppLocale) {
         .try_state::<AppState>()
         .map(|s| s.pin_manager.active_count())
         .unwrap_or(0);
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(guard) = state.tray_menu_items.lock() {
-            if let Some(items) = guard.as_ref() {
-                let _ = items.open_main.set_text(i18n::tray_open_main(locale));
-                let _ = items.screenshot.set_text(i18n::tray_screenshot(locale));
-                let _ = items
-                    .close_all_pins
-                    .set_text(i18n::tray_close_all_pins(locale, pin_count));
-                let _ = items.close_all_pins.set_enabled(pin_count > 0);
-                let _ = items.check_update.set_text(update_label);
-                let _ = items.quit.set_text(i18n::tray_quit(locale));
-            }
-        }
+    if let Some(items) = get_tray_menu_items(app) {
+        let _ = items.open_main.set_text(i18n::tray_open_main(locale));
+        let _ = items.screenshot.set_text(i18n::tray_screenshot(locale));
+        let _ = items
+            .close_all_pins
+            .set_text(i18n::tray_close_all_pins(locale, pin_count));
+        let _ = items.close_all_pins.set_enabled(pin_count > 0);
+        let _ = items.check_update.set_text(update_label);
+        let _ = items.quit.set_text(i18n::tray_quit(locale));
     }
 }
 

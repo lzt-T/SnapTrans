@@ -88,6 +88,8 @@ export function useScreenshotPin() {
 
   const urlRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
+  // 隔离多次激活或 StrictMode 双挂载期间在途的图片加载与窗口尺寸探测
+  const activationSeqRef = useRef(0);
   const startedForPinRef = useRef<string | null>(null);
   const shownForPinRef = useRef<string | null>(null);
   const baseSizeRef = useRef<{ w: number; h: number }>({ w: 200, h: 100 });
@@ -233,6 +235,9 @@ export function useScreenshotPin() {
     theme?: string,
     lang?: string,
   ) => {
+    const activationSeq = activationSeqRef.current + 1;
+    activationSeqRef.current = activationSeq;
+
     if (theme) {
       applyThemeClass(theme);
     }
@@ -240,19 +245,7 @@ export function useScreenshotPin() {
       void i18n.changeLanguage(lang);
     }
 
-    const win = getCurrentWindow();
-    if (logicalW && logicalH) {
-      baseSizeRef.current = { w: logicalW, h: logicalH };
-    } else {
-      try {
-        const [size, sf] = await Promise.all([win.innerSize(), win.scaleFactor()]);
-        const scale = sf > 0 ? sf : 1;
-        baseSizeRef.current = { w: size.width / scale, h: size.height / scale };
-      } catch {
-        baseSizeRef.current = { w: 200, h: 100 };
-      }
-    }
-
+    // 在任何 await 之前同步重置序号与状态，避免慢速 IPC 返回后作废已发起的翻译请求
     requestSeqRef.current += 1;
     startedForPinRef.current = null;
     shownForPinRef.current = null;
@@ -274,8 +267,26 @@ export function useScreenshotPin() {
     setViewMode('overlay');
     setIsLoading(true);
 
+    const win = getCurrentWindow();
+    if (logicalW && logicalH) {
+      baseSizeRef.current = { w: logicalW, h: logicalH };
+    } else {
+      // 异步探测窗口基准尺寸，不阻塞图片拉取，并通过 activationSeq 丢弃过期回调
+      void Promise.all([win.innerSize(), win.scaleFactor()])
+        .then(([size, sf]) => {
+          if (activationSeqRef.current !== activationSeq) return;
+          const scale = sf > 0 ? sf : 1;
+          baseSizeRef.current = { w: size.width / scale, h: size.height / scale };
+        })
+        .catch(() => {
+          if (activationSeqRef.current !== activationSeq) return;
+          baseSizeRef.current = { w: 200, h: 100 };
+        });
+    }
+
     try {
       const buffer = await getPinImage(nextPinId);
+      if (activationSeqRef.current !== activationSeq) return;
       const prevUrl = urlRef.current;
       const blob = new Blob([buffer], { type: 'image/jpeg' });
       const objectUrl = URL.createObjectURL(blob);
@@ -285,6 +296,7 @@ export function useScreenshotPin() {
         URL.revokeObjectURL(prevUrl);
       }
     } catch (err) {
+      if (activationSeqRef.current !== activationSeq) return;
       setErrorMessage(err instanceof Error ? err.message : t('popup.loadImageFailed'));
       setIsLoading(false);
       ensureWindowVisible();
@@ -386,17 +398,20 @@ export function useScreenshotPin() {
 
   /** 启动时加载设置，若为冷启动贴图则立刻拉取裁剪图 */
   useEffect(() => {
+    let disposed = false;
     void loadSettings();
     if (initialPinId) {
       void activatePin(initialPinId);
     }
 
     const unlistenActivate = listen<PinActivatePayload>('pin:activate', (event) => {
+      if (disposed) return;
       const { pinId: nextId, logicalW, logicalH, theme, lang } = event.payload;
       void activatePin(nextId, logicalW, logicalH, theme, lang);
     });
 
     const unlistenMenu = listen<PinMenuActionPayload>('pin:menu-action', (event) => {
+      if (disposed) return;
       const payload = event.payload;
       const snap = latestStateRef.current;
       switch (payload.action) {
@@ -436,6 +451,8 @@ export function useScreenshotPin() {
     });
 
     return () => {
+      disposed = true;
+      activationSeqRef.current += 1;
       void unlistenActivate.then((fn) => fn());
       void unlistenMenu.then((fn) => fn());
       if (urlRef.current) {

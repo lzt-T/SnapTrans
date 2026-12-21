@@ -215,7 +215,7 @@ fn read_theme_and_locale(app: &AppHandle) -> (String, AppLocale) {
     (theme, locale)
 }
 
-/// 通过双重应用物理位置与尺寸抵消 Windows 跨 DPI 屏 `WM_DPICHANGED` 自动缩放，保证贴图 1:1 落位
+/// 双重应用物理位置与尺寸抵消跨 DPI 缩放，并补偿 Windows 无边框阴影窗口的不可见非客户区边距，保证贴图客户区 1:1 落位
 fn apply_pin_physical_bounds(
     win: &tauri::WebviewWindow,
     anchor_x: i32,
@@ -228,8 +228,12 @@ fn apply_pin_physical_bounds(
     let ph = phys_h.max(min_phys);
     let _ = win.set_position(PhysicalPosition::new(anchor_x, anchor_y));
     let _ = win.set_size(PhysicalSize::new(pw, ph));
-    // 窗口跨到不同 DPI 屏后二次确认物理坐标与尺寸，消除系统自动重缩放偏移
-    let _ = win.set_position(PhysicalPosition::new(anchor_x, anchor_y));
+    // 目标屏 DPI 与 WM_NCCALCSIZE 生效后，计算客户区相对外框的不可见左/上阴影边框偏移并反向补偿
+    let (dx, dy) = match (win.outer_position(), win.inner_position()) {
+        (Ok(outer), Ok(inner)) => (inner.x - outer.x, inner.y - outer.y),
+        _ => (0, 0),
+    };
+    let _ = win.set_position(PhysicalPosition::new(anchor_x - dx, anchor_y - dy));
     let _ = win.set_size(PhysicalSize::new(pw, ph));
 }
 

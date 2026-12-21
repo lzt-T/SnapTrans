@@ -838,8 +838,11 @@ pub async fn ignore_version_inner(
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let mut slot = state.updater.pending_desktop_update.lock().await;
-        *slot = None;
+        {
+            let mut slot = state.updater.pending_desktop_update.lock().await;
+            *slot = None;
+        }
+        // 先释放异步锁，再同步刷新托盘菜单，避免持锁跨主线程派发
         crate::tray::set_update_menu_label(app, None);
     }
 
