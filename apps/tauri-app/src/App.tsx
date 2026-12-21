@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { History, Languages, Mic, Moon, Settings, Sun } from 'lucide-react';
+import { ArrowUpCircle, History, Languages, Loader2, Mic, Moon, Settings, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast, Toaster } from 'sonner';
 import BrandMark from '@/components/BrandMark';
@@ -56,7 +56,12 @@ export default function App() {
     updateSnapshot.status === 'installing' ||
     updateSnapshot.status === 'needsPermission';
 
-  const updateBadgeText = (() => {
+  const isUpdateBusy =
+    updateSnapshot.status === 'downloading' || updateSnapshot.status === 'installing';
+  const isUpdateNeedsPermission = updateSnapshot.status === 'needsPermission';
+
+  // 将版本号与下载进度收敛到 tooltip 与无障碍标签中，避免顶栏按钮撑宽
+  const updateButtonTooltip = (() => {
     if (updateSnapshot.status === 'downloading') {
       const pct =
         updateSnapshot.totalBytes && updateSnapshot.totalBytes > 0
@@ -65,13 +70,15 @@ export default function App() {
               Math.round((updateSnapshot.downloadedBytes / updateSnapshot.totalBytes) * 100),
             )
           : null;
-      return pct !== null ? `${pct}%` : t('nav.updateBadgeDownloading');
+      return pct !== null
+        ? `${t('nav.updateBadgeDownloading')} ${pct}%`
+        : t('nav.updateBadgeDownloading');
     }
     if (updateSnapshot.status === 'installing') return t('nav.updateBadgeInstalling');
     if (updateSnapshot.status === 'needsPermission') return t('nav.updateBadgeNeedsPermission');
     return updateSnapshot.availableVersion
-      ? `v${updateSnapshot.availableVersion}`
-      : t('nav.updateBadgeNewVersion');
+      ? `${t('nav.updateBadgeTitle')} · v${updateSnapshot.availableVersion}`
+      : t('nav.updateBadgeTitle');
   })();
 
   const handleRestoreRecord = (record: HistoryRecord) => {
@@ -128,9 +135,9 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col overflow-x-hidden bg-[var(--color-canvas)] text-[var(--color-ink)] transition-colors duration-200">
-      {/* 极简 52px 顶部导航栏：左品牌 / 中凹陷分段 / 右主题与设置 */}
-      <header className="mx-auto flex h-13 w-full max-w-5xl shrink-0 items-center justify-between gap-2 px-3 sm:px-6">
-        <div className="flex shrink-0 items-center gap-2.5">
+      {/* 极简 52px 顶部导航栏：桌面端三列网格保持中轴居中，移动端弹性排布防溢出 */}
+      <header className="mx-auto flex h-13 w-full max-w-5xl shrink-0 items-center justify-between gap-1.5 px-2.5 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-2 sm:px-6">
+        <div className="flex shrink-0 items-center gap-2.5 sm:justify-self-start">
           <BrandMark size={28} />
           <span className="hidden text-[15px] font-semibold tracking-tight text-[var(--color-ink)] sm:inline">
             SnapTrans
@@ -139,7 +146,7 @@ export default function App() {
 
         <nav
           aria-label={t('nav.mainAriaLabel')}
-          className="flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--color-surface-muted)] p-1"
+          className="flex min-w-0 shrink-0 items-center gap-0.5 rounded-full bg-[var(--color-surface-muted)] p-0.5 sm:justify-self-center sm:p-1"
         >
           {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
             const active = activeTab === id;
@@ -154,7 +161,7 @@ export default function App() {
                 onClick={() => setActiveTab(id)}
                 title={isVoiceLive ? voiceStatusHint : undefined}
                 aria-label={isVoiceLive ? `${label} · ${voiceStatusHint}` : undefined}
-                className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] sm:px-3.5 ${
+                className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] sm:gap-1.5 sm:px-3.5 ${
                   active
                     ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-xs'
                     : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink)]'
@@ -180,17 +187,30 @@ export default function App() {
           })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 sm:justify-self-end sm:gap-1">
           {showUpdateBadge && (
             <button
               type="button"
               onClick={() => setUpdateDialogOpen(true)}
-              aria-label={t('nav.updateBadgeAria')}
-              title={t('nav.updateBadgeTitle')}
-              className="mr-0.5 flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2.5 text-xs font-medium text-[var(--color-ink)] transition-colors duration-150 hover:bg-[var(--color-surface-subtle)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)]"
+              aria-label={updateButtonTooltip}
+              title={updateButtonTooltip}
+              className="relative flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-secondary)] transition-colors duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)]"
             >
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-success)]" />
-              <span className="max-w-14 truncate sm:max-w-none">{updateBadgeText}</span>
+              {isUpdateBusy ? (
+                <Loader2 className="h-[17px] w-[17px] motion-safe:animate-spin" />
+              ) : (
+                <>
+                  <ArrowUpCircle className="h-[17px] w-[17px]" />
+                  <span
+                    aria-hidden="true"
+                    className={`absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full ring-[1.5px] ring-[var(--color-canvas)] ${
+                      isUpdateNeedsPermission
+                        ? 'bg-[var(--color-star)]'
+                        : 'bg-[var(--color-success)]'
+                    }`}
+                  />
+                </>
+              )}
             </button>
           )}
 
