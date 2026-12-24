@@ -1,5 +1,11 @@
 import i18n from '@/i18n';
-import type { AppLanguage, ThemeMode, TranslateMode } from '@/types/translate';
+import type {
+  AppLanguage,
+  ThemeMode,
+  TranslateMode,
+  TtsEngine,
+  TtsVoiceId,
+} from '@/types/translate';
 
 /** 语言选项定义 */
 export interface LanguageOption {
@@ -43,6 +49,18 @@ export const THEME_OPTION_CODES: ThemeMode[] = ['system', 'light', 'dark'];
 
 /** 界面语言偏好选项值 */
 export const LANGUAGE_PREFERENCE_CODES: AppLanguage[] = ['system', 'zh-CN', 'en'];
+
+/** 朗读引擎选项值 */
+export const TTS_ENGINE_CODES: TtsEngine[] = ['system', 'ai'];
+
+/** 精选 AI 朗读音色 ID 列表 */
+export const TTS_VOICE_IDS: readonly TtsVoiceId[] = [
+  'Kore',
+  'Zephyr',
+  'Puck',
+  'Charon',
+  'Sulafat',
+] as const;
 
 /** 按当前界面语言解析语种展示名称 */
 export function getLanguageLabel(code: string): string {
@@ -108,5 +126,29 @@ export function getLanguagePreferenceOptions(): Array<{ value: AppLanguage; labe
   return LANGUAGE_PREFERENCE_CODES.map((value) => ({
     value,
     label: i18n.t(`settings.languageOptions.${value}`),
+  }));
+}
+
+/** 按当前界面语言获取朗读方式选项 */
+export function getTtsEngineOptions(): Array<{ value: TtsEngine; label: string }> {
+  return TTS_ENGINE_CODES.map((value) => ({
+    value,
+    label: i18n.t(`tts.engines.${value}`),
+  }));
+}
+
+/** 精选 AI 朗读音色选项 */
+export interface TtsVoiceOption {
+  id: TtsVoiceId;
+  name: string;
+  description: string;
+}
+
+/** 按当前界面语言获取精选 AI 朗读音色列表 */
+export function getTtsVoiceOptions(): TtsVoiceOption[] {
+  return TTS_VOICE_IDS.map((id) => ({
+    id,
+    name: i18n.t(`tts.voices.${id}.name`),
+    description: i18n.t(`tts.voices.${id}.description`),
   }));
 }

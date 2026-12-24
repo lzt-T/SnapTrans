@@ -3,6 +3,7 @@ import { Copy, KeyRound, Layers, RotateCcw, Star, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Toaster } from 'sonner';
 import { Button } from '@/components/ui/button';
+import SpeakButton from '@/components/SpeakButton';
 import {
   Select,
   SelectContent,
@@ -245,15 +246,26 @@ export default function ScreenshotPinPage() {
                   <p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--color-ink)]">
                     {block.translation}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyText(block.translation, t('popup.copiedBlock'))}
-                    title={t('common.copyTranslation')}
-                    aria-label={t('popup.copyBlockAria')}
-                    className="shrink-0 cursor-pointer rounded-full p-1 text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {block.translation.trim() && (
+                      <SpeakButton
+                        id={`pin:${pinId}:block:${index}`}
+                        text={block.translation}
+                        langHint={targetLang}
+                        label={t('tts.speakTranslation')}
+                        size="xs"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText(block.translation, t('popup.copiedBlock'))}
+                      title={t('common.copyTranslation')}
+                      aria-label={t('popup.copyBlockAria')}
+                      className="shrink-0 cursor-pointer rounded-full p-1 text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}

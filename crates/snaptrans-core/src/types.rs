@@ -80,13 +80,103 @@ pub struct HistoryRecord {
 
 /// 默认界面语言偏好（跟随系统）
 pub const DEFAULT_LANGUAGE: &str = "system";
+/// 默认朗读引擎（系统语音）
+pub const DEFAULT_TTS_ENGINE: &str = "system";
+/// 默认 AI 朗读音色（清晰沉稳）
+pub const DEFAULT_TTS_VOICE: &str = "Kore";
+/// 支持的精选 AI 朗读音色列表
+pub const SUPPORTED_TTS_VOICES: &[&str] = &["Kore", "Zephyr", "Puck", "Charon", "Sulafat"];
 /// 默认全局截图翻译快捷键
 pub const DEFAULT_SHORTCUT_SCREENSHOT: &str = "F2";
 /// 默认全局呼出主窗口快捷键
 pub const DEFAULT_SHORTCUT_TOGGLE_MAIN: &str = "Alt+Q";
 
+/// 规范化朗读引擎设置值：仅 `"ai"` 生效，其余一律回退为 `"system"`
+pub fn normalize_tts_engine(value: &str) -> &'static str {
+    if value.trim().eq_ignore_ascii_case("ai") {
+        "ai"
+    } else {
+        DEFAULT_TTS_ENGINE
+    }
+}
+
+/// 规范化 AI 朗读音色设置值：匹配精选音色集合，否则回退为 `"Kore"`
+pub fn normalize_tts_voice(value: &str) -> &'static str {
+    let trimmed = value.trim();
+    SUPPORTED_TTS_VOICES
+        .iter()
+        .copied()
+        .find(|voice| *voice == trimmed)
+        .unwrap_or(DEFAULT_TTS_VOICE)
+}
+
+/// 朗读引擎类型
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TtsEngine {
+    #[default]
+    System,
+    Ai,
+}
+
+impl TtsEngine {
+    /// 从存储字符串解析朗读引擎
+    pub fn from_storage_str(value: &str) -> Self {
+        if normalize_tts_engine(value) == "ai" {
+            Self::Ai
+        } else {
+            Self::System
+        }
+    }
+
+    /// 转换为持久化存储字符串
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Ai => "ai",
+        }
+    }
+}
+
+/// 发起文字朗读的统一请求参数
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsRequest {
+    pub text: String,
+    #[serde(default)]
+    pub voice: Option<String>,
+    #[serde(default)]
+    pub lang_hint: Option<String>,
+}
+
+/// 推送给前端的 AI 语音流式事件
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum TtsStreamEvent {
+    /// 增量 24kHz 16-bit LE 单声道 PCM 音频片段
+    AudioChunk {
+        pcm_base64: String,
+        sample_rate: u32,
+    },
+    /// 全部音频片段发送完成
+    Completed,
+    /// 合成失败（`code` 与展示文案解耦，便于前端精确识别缺密钥等状态）
+    Error {
+        code: Option<String>,
+        message: String,
+    },
+}
+
 fn default_language() -> String {
     DEFAULT_LANGUAGE.to_string()
+}
+
+fn default_tts_engine() -> String {
+    DEFAULT_TTS_ENGINE.to_string()
+}
+
+fn default_tts_voice() -> String {
+    DEFAULT_TTS_VOICE.to_string()
 }
 
 fn default_shortcut_screenshot() -> String {
@@ -113,6 +203,12 @@ pub struct AppSettings {
     /// 界面语言偏好（`"system"` / `"zh-CN"` / `"en"`）
     #[serde(default = "default_language")]
     pub language: String,
+    /// 朗读引擎偏好（`"system"` / `"ai"`）
+    #[serde(default = "default_tts_engine")]
+    pub tts_engine: String,
+    /// AI 朗读音色偏好（精选 5 档音色之一，默认 `"Kore"`）
+    #[serde(default = "default_tts_voice")]
+    pub tts_voice: String,
     #[serde(default = "default_shortcut_screenshot")]
     pub shortcut_screenshot: String,
     #[serde(default = "default_shortcut_toggle_main")]
@@ -134,6 +230,8 @@ impl Default for AppSettings {
             default_target_lang: "zh-CN".to_string(),
             theme: "system".to_string(),
             language: default_language(),
+            tts_engine: default_tts_engine(),
+            tts_voice: default_tts_voice(),
             shortcut_screenshot: default_shortcut_screenshot(),
             shortcut_toggle_main: default_shortcut_toggle_main(),
             auto_check_updates: default_auto_check_updates(),

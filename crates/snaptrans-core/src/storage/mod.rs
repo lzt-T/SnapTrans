@@ -7,7 +7,10 @@ use rusqlite::{params, Connection};
 use crate::error::CoreError;
 use crate::i18n::{default_target_lang_for_locale, AppLocale};
 use crate::translator::DEFAULT_GEMINI_MODEL;
-use crate::types::{AppSettings, HistoryRecord, TranslateMode, DEFAULT_LANGUAGE};
+use crate::types::{
+    normalize_tts_engine, normalize_tts_voice, AppSettings, HistoryRecord, TranslateMode,
+    DEFAULT_LANGUAGE,
+};
 
 /// 应用设置存储键名
 const KEY_GEMINI_API_KEY: &str = "gemini_api_key";
@@ -16,6 +19,8 @@ const KEY_DEFAULT_SOURCE_LANG: &str = "default_source_lang";
 const KEY_DEFAULT_TARGET_LANG: &str = "default_target_lang";
 const KEY_THEME: &str = "theme";
 const KEY_LANGUAGE: &str = "language";
+const KEY_TTS_ENGINE: &str = "tts_engine";
+const KEY_TTS_VOICE: &str = "tts_voice";
 const KEY_SHORTCUT_SCREENSHOT: &str = "shortcut_screenshot";
 const KEY_SHORTCUT_TOGGLE_MAIN: &str = "shortcut_toggle_main";
 const KEY_AUTO_CHECK_UPDATES: &str = "auto_check_updates";
@@ -102,6 +107,8 @@ impl Storage {
                 }
                 KEY_THEME => settings.theme = value,
                 KEY_LANGUAGE if !value.trim().is_empty() => settings.language = value,
+                KEY_TTS_ENGINE => settings.tts_engine = normalize_tts_engine(&value).to_string(),
+                KEY_TTS_VOICE => settings.tts_voice = normalize_tts_voice(&value).to_string(),
                 KEY_SHORTCUT_SCREENSHOT => settings.shortcut_screenshot = value,
                 KEY_SHORTCUT_TOGGLE_MAIN => settings.shortcut_toggle_main = value,
                 KEY_AUTO_CHECK_UPDATES => {
@@ -133,6 +140,9 @@ impl Storage {
             settings.language.trim()
         };
 
+        let tts_engine = normalize_tts_engine(&settings.tts_engine);
+        let tts_voice = normalize_tts_voice(&settings.tts_voice);
+
         let auto_check_value = if settings.auto_check_updates { "true" } else { "false" };
         let pairs = [
             (KEY_GEMINI_API_KEY, settings.gemini_api_key.trim()),
@@ -141,6 +151,8 @@ impl Storage {
             (KEY_DEFAULT_TARGET_LANG, settings.default_target_lang.as_str()),
             (KEY_THEME, settings.theme.as_str()),
             (KEY_LANGUAGE, language),
+            (KEY_TTS_ENGINE, tts_engine),
+            (KEY_TTS_VOICE, tts_voice),
             (KEY_SHORTCUT_SCREENSHOT, settings.shortcut_screenshot.trim()),
             (KEY_SHORTCUT_TOGGLE_MAIN, settings.shortcut_toggle_main.trim()),
             (KEY_AUTO_CHECK_UPDATES, auto_check_value),
@@ -362,6 +374,8 @@ mod tests {
             default_target_lang: "zh-CN".to_string(),
             theme: "dark".to_string(),
             language: " en ".to_string(),
+            tts_engine: " ai ".to_string(),
+            tts_voice: "Zephyr".to_string(),
             shortcut_screenshot: "  Ctrl+Shift+S ".to_string(),
             shortcut_toggle_main: "Alt+W".to_string(),
             auto_check_updates: false,
@@ -374,6 +388,8 @@ mod tests {
         assert_eq!(loaded.gemini_model, "gemini-3.5-flash-lite");
         assert_eq!(loaded.theme, "dark");
         assert_eq!(loaded.language, "en");
+        assert_eq!(loaded.tts_engine, "ai");
+        assert_eq!(loaded.tts_voice, "Zephyr");
         assert_eq!(loaded.default_target_lang, "zh-CN");
         assert_eq!(loaded.shortcut_screenshot, "Ctrl+Shift+S");
         assert_eq!(loaded.shortcut_toggle_main, "Alt+W");
@@ -395,6 +411,37 @@ mod tests {
         let loaded = storage.get_settings_with_locale(Some("en-US")).unwrap();
         assert_eq!(loaded.default_target_lang, "ja");
         assert_eq!(loaded.language, "system");
+        assert_eq!(loaded.tts_engine, "system");
+        assert_eq!(loaded.tts_voice, "Kore");
+    }
+
+    #[test]
+    fn tts_settings_normalize_invalid_values() {
+        let storage = Storage::open_in_memory().unwrap();
+        {
+            let conn = storage.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (?1, ?2)",
+                params![KEY_TTS_ENGINE, "unknown_engine"],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (?1, ?2)",
+                params![KEY_TTS_VOICE, "NonExistentVoice"],
+            )
+            .unwrap();
+        }
+        let loaded = storage.get_settings_with_locale(Some("zh-CN")).unwrap();
+        assert_eq!(loaded.tts_engine, "system");
+        assert_eq!(loaded.tts_voice, "Kore");
+
+        let mut custom = loaded;
+        custom.tts_engine = "AI".to_string();
+        custom.tts_voice = "Invalid".to_string();
+        storage.save_settings(&custom).unwrap();
+        let reloaded = storage.get_settings_with_locale(Some("zh-CN")).unwrap();
+        assert_eq!(reloaded.tts_engine, "ai");
+        assert_eq!(reloaded.tts_voice, "Kore");
     }
 
     #[test]

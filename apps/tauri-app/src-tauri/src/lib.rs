@@ -7,6 +7,7 @@ mod i18n;
 mod pin;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod tray;
+mod tts;
 mod updater;
 
 use std::fs;
@@ -48,6 +49,7 @@ pub struct AppState {
     pub http_client: reqwest::Client,
     pub is_quitting: AtomicBool,
     pub active_voice: tokio::sync::Mutex<Option<VoiceSessionHandle>>,
+    pub tts: tts::TtsManager,
     pub updater: updater::UpdaterManager,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub tray_menu_items: Mutex<Option<tray::TrayMenuItems>>,
@@ -85,6 +87,7 @@ pub fn prepare_for_quit(app: &AppHandle) {
                 handle.stop_nonblocking();
             }
         }
+        state.tts.stop_all_nonblocking();
     }
     pin::destroy_all_pins_and_warm_slots(app);
     let _ = app.global_shortcut().unregister_all();
@@ -195,6 +198,13 @@ fn save_settings(
         .map_err(|e| e.localized(locale))?;
 
     let _ = app.emit(EVENT_SETTINGS_LANGUAGE_CHANGED, locale.as_bcp47());
+    let _ = app.emit(
+        tts::EVENT_SETTINGS_TTS_CHANGED,
+        tts::TtsSettingsChangedPayload {
+            tts_engine: snaptrans_core::normalize_tts_engine(&settings.tts_engine).to_string(),
+            tts_voice: snaptrans_core::normalize_tts_voice(&settings.tts_voice).to_string(),
+        },
+    );
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
@@ -807,6 +817,7 @@ pub fn run() {
                 http_client,
                 is_quitting: AtomicBool::new(false),
                 active_voice: tokio::sync::Mutex::new(None),
+                tts: tts::TtsManager::new(),
                 updater: updater::UpdaterManager::new(current_version),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 tray_menu_items: Mutex::new(None),
@@ -865,6 +876,10 @@ pub fn run() {
             push_voice_audio,
             stop_voice_session,
             save_voice_history,
+            tts::tts_speak_ai_stream,
+            tts::tts_speak_system,
+            tts::tts_stop,
+            tts::detect_speech_language,
             get_app_version,
             get_update_state,
             consume_pending_update_dialog,
@@ -876,21 +891,33 @@ pub fn run() {
         .expect("构建 SnapTrans 失败");
 
     app.run(|app_handle, event| {
-        if let RunEvent::ExitRequested { api, .. } = event {
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            {
-                let should_quit = app_handle
-                    .try_state::<AppState>()
-                    .map(|s| s.is_quitting.load(Ordering::SeqCst))
-                    .unwrap_or(false);
-                if !should_quit {
-                    api.prevent_exit();
+        match event {
+            RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } if label == "main" => {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.tts.stop_all_nonblocking();
                 }
             }
-            #[cfg(any(target_os = "android", target_os = "ios"))]
-            {
-                let _ = (app_handle, api);
+            RunEvent::ExitRequested { api, .. } => {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                {
+                    let should_quit = app_handle
+                        .try_state::<AppState>()
+                        .map(|s| s.is_quitting.load(Ordering::SeqCst))
+                        .unwrap_or(false);
+                    if !should_quit {
+                        api.prevent_exit();
+                    }
+                }
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                {
+                    let _ = (app_handle, api);
+                }
             }
+            _ => {}
         }
     });
 }

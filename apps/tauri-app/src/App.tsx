@@ -11,6 +11,7 @@ import VoicePage from '@/pages/voice';
 import type { VoiceStatus } from '@/pages/voice/useVoiceTranslate';
 import { triggerScreenshot } from '@/services/translateService';
 import { applyTheme, useSettingsStore } from '@/stores/useSettingsStore';
+import { useTtsStore } from '@/stores/useTtsStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import type { HistoryRecord, ThemeMode } from '@/types/translate';
 
@@ -82,6 +83,7 @@ export default function App() {
   })();
 
   const handleRestoreRecord = (record: HistoryRecord) => {
+    useTtsStore.getState().stop();
     setRestoredRecord(record);
     setActiveTab('translate');
   };
@@ -158,7 +160,12 @@ export default function App() {
               <button
                 key={id}
                 type="button"
-                onClick={() => setActiveTab(id)}
+                onClick={() => {
+                  if (activeTab !== id) {
+                    useTtsStore.getState().stop();
+                  }
+                  setActiveTab(id);
+                }}
                 title={isVoiceLive ? voiceStatusHint : undefined}
                 aria-label={isVoiceLive ? `${label} · ${voiceStatusHint}` : undefined}
                 className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] sm:gap-1.5 sm:px-3.5 ${

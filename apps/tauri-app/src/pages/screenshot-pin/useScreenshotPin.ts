@@ -16,6 +16,7 @@ import {
   translateScreenshot,
 } from '@/services/translateService';
 import { useSettingsStore } from '@/stores/useSettingsStore';
+import { useTtsStore } from '@/stores/useTtsStore';
 import type { TranslatedBlock } from '@/types/translate';
 import {
   clampOpacity,
@@ -327,6 +328,10 @@ export function useScreenshotPin() {
   /** 关闭当前贴图窗口并释放后端缓存 */
   const handleClose = () => {
     const activeId = latestStateRef.current.pinId;
+    const ttsActiveId = useTtsStore.getState().activeId;
+    if (activeId && ttsActiveId?.startsWith(`pin:${activeId}:`)) {
+      useTtsStore.getState().stop();
+    }
     if (activeId) {
       void closePin(activeId);
     } else {

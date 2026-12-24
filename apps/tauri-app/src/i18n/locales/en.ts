@@ -201,7 +201,7 @@ export const en: TranslationSchema = {
   settings: {
     title: 'Settings',
     srDescription:
-      'Configure API key, global shortcuts, translation style, default target language, display language, and theme',
+      'Configure API key, global shortcuts, translation style, read-aloud voice, default target language, display language, and theme',
     apiKeyLabel: 'Gemini API Key',
     apiKeyPlaceholder: 'Paste your API key (stored locally only)',
     showKeyAria: 'Show API key',
@@ -224,6 +224,10 @@ export const en: TranslationSchema = {
       light: 'Light',
       dark: 'Dark',
     },
+    ttsSectionLabel: 'Read Aloud',
+    ttsEngineLabel: 'Voice Engine',
+    ttsVoiceLabel: 'AI Voice',
+    ttsMissingKeyHint: 'Add your API key above before using AI voice',
     updatesTitle: 'Software Update',
     currentVersion: 'Current version v{{version}}',
     autoCheckHint: 'Automatically check and notify for updates',
@@ -257,5 +261,43 @@ export const en: TranslationSchema = {
     continueInstall: 'Continue Install',
     updateFailed: 'Update failed. Please try again later',
     checkUpdateFailed: 'Failed to check for updates',
+  },
+  tts: {
+    engines: {
+      system: 'System voice',
+      ai: 'AI voice',
+    },
+    voices: {
+      Kore: {
+        name: 'Clear & Firm',
+        description: 'Crisp articulation for words and paragraphs',
+      },
+      Zephyr: {
+        name: 'Bright',
+        description: 'Light, clear, and effortless tone',
+      },
+      Puck: {
+        name: 'Upbeat',
+        description: 'Lively and natural for everyday examples',
+      },
+      Charon: {
+        name: 'Informative',
+        description: 'Calm and steady for long sentences',
+      },
+      Sulafat: {
+        name: 'Warm',
+        description: 'Soft and welcoming for longer listening',
+      },
+    },
+    speak: 'Speak',
+    speakSource: 'Speak source',
+    speakTranslation: 'Speak translation',
+    speakHeadword: 'Speak word',
+    speakExample: 'Speak example',
+    stopSpeaking: 'Stop speaking',
+    synthesizing: 'Synthesizing speech…',
+    missingKeyError: 'Please add your API key in Settings before using AI voice',
+    speakFailed: 'Speech playback failed. Please try again',
+    systemUnavailable: 'System voice is unavailable. Check system speech settings or switch to AI voice',
   },
 };

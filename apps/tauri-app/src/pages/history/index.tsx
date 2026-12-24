@@ -3,10 +3,11 @@ import { Copy, Download, Loader2, Search, Star, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import ConfirmDialog from '@/components/ui/confirm-dialog';
+import SpeakButton from '@/components/SpeakButton';
 import { getLanguageLabel, getModeLabel } from '@/constants/languages';
 import { getCurrentLocale } from '@/i18n';
 import { useHistory, type HistoryModeFilter } from '@/pages/history/useHistory';
-import { stripMarkdownSyntax } from '@/pages/translate/utils';
+import { parseDictionaryOutput, stripMarkdownSyntax } from '@/pages/translate/utils';
 import type { HistoryRecord } from '@/types/translate';
 import { isMobilePlatform } from '@/utils/platform';
 
@@ -28,6 +29,47 @@ function formatTime(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+interface HistoryDisplayParts {
+  phonetic: string | null;
+  translationPreview: string;
+  speakableTranslation: string;
+}
+
+/** 拆解历史记录的展示与朗读文本：词典记录将音标并入词头行、避免空行/孤立省略号，朗读跳过音标与词性 */
+function getHistoryDisplayParts(item: HistoryRecord): HistoryDisplayParts {
+  if (item.mode === 'word') {
+    const parsed = parseDictionaryOutput(item.translatedText);
+    if (parsed) {
+      const entryPreview = parsed.entries
+        .map((entry) => (entry.pos ? `${entry.pos} ${entry.meaning.trim()}` : entry.meaning.trim()))
+        .filter(Boolean)
+        .join('；');
+      const entrySpeakable = parsed.entries
+        .map((entry) => entry.meaning.trim())
+        .filter(Boolean)
+        .join('; ');
+      const fallback = stripMarkdownSyntax(item.translatedText).replace(/\s*\n+\s*/g, ' ').trim();
+      return {
+        phonetic: parsed.phonetic,
+        translationPreview: entryPreview || fallback,
+        speakableTranslation: entrySpeakable || fallback,
+      };
+    }
+    const cleaned = stripMarkdownSyntax(item.translatedText).replace(/\s*\n+\s*/g, ' ').trim();
+    return {
+      phonetic: null,
+      translationPreview: cleaned,
+      speakableTranslation: cleaned,
+    };
+  }
+
+  return {
+    phonetic: null,
+    translationPreview: item.translatedText.replace(/\s*\n+\s*/g, ' ').trim(),
+    speakableTranslation: item.translatedText,
+  };
 }
 
 /** 历史记录与收藏页面：一体化墨白容器内的细线紧凑列表流 */
@@ -207,6 +249,8 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                 const sourceLabel = getLanguageLabel(item.sourceLang);
                 const targetLabel = getLanguageLabel(item.targetLang);
                 const modeLabel = getModeLabel(item.mode);
+                const { phonetic, translationPreview, speakableTranslation } =
+                  getHistoryDisplayParts(item);
 
                 return (
                   <article
@@ -215,7 +259,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                     className="group flex cursor-pointer items-center gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-[var(--color-surface-subtle)] sm:px-5"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-ink-muted)]">
+                      <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-ink-muted)]">
                         <span className="rounded-md bg-[var(--color-surface-muted)] px-1.5 py-0.5 font-medium text-[var(--color-ink-secondary)]">
                           {modeLabel}
                         </span>
@@ -225,14 +269,48 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                         <span className="tabular-nums">{formatTime(item.createdAt)}</span>
                       </div>
 
-                      <p className="line-clamp-1 text-sm font-medium text-[var(--color-ink)]">
-                        {item.sourceText}
-                      </p>
-                      <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-xs leading-relaxed text-[var(--color-ink-secondary)]">
-                        {item.mode === 'word'
-                          ? stripMarkdownSyntax(item.translatedText)
-                          : item.translatedText}
-                      </p>
+                      <div className="flex items-start gap-2">
+                        {item.sourceText.trim() ? (
+                          <SpeakButton
+                            id={`history:${item.id}:src`}
+                            text={item.sourceText}
+                            langHint={item.sourceLang}
+                            label={t('tts.speakSource')}
+                            size="xs"
+                            className="!h-5 !w-5"
+                          />
+                        ) : (
+                          <span aria-hidden="true" className="h-5 w-5 shrink-0" />
+                        )}
+                        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <p className="min-w-0 line-clamp-1 text-sm font-medium leading-5 text-[var(--color-ink)]">
+                            {item.sourceText}
+                          </p>
+                          {phonetic && (
+                            <span className="text-xs leading-5 text-[var(--color-ink-muted)] tabular-nums">
+                              {phonetic}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-1 flex items-start gap-2">
+                        {speakableTranslation.trim() ? (
+                          <SpeakButton
+                            id={`history:${item.id}:dst`}
+                            text={speakableTranslation}
+                            langHint={item.targetLang}
+                            label={t('tts.speakTranslation')}
+                            size="xs"
+                            className="!h-5 !w-5"
+                          />
+                        ) : (
+                          <span aria-hidden="true" className="h-5 w-5 shrink-0" />
+                        )}
+                        <p className="min-w-0 flex-1 line-clamp-2 text-xs leading-5 text-[var(--color-ink-secondary)]">
+                          {translationPreview}
+                        </p>
+                      </div>
                     </div>
 
                     <div

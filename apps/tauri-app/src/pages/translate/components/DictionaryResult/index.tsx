@@ -1,8 +1,14 @@
+import { useTranslation } from 'react-i18next';
+import SpeakButton from '@/components/SpeakButton';
 import { parseDictionaryOutput, stripMarkdownSyntax } from '@/pages/translate/utils';
 
 interface DictionaryResultProps {
   /** 原文词条（仅词典模式用于展示词头） */
   headword: string;
+  /** 原文语种提示（供词头与例句原文朗读选用发音人） */
+  sourceLang?: string;
+  /** 目标语种提示（供释义与例句译文朗读选用发音人） */
+  targetLang?: string;
   /** 模型流式或完整译文 */
   translatedText: string;
   /** 是否以词典结构化排版尝试渲染 */
@@ -16,11 +22,14 @@ interface DictionaryResultProps {
 /** 词典与正文的统一结果渲染组件：加载期提供贴顶零跳动骨架，词典模式自动分层排版，未命中结构时回退自然正文 */
 export default function DictionaryResult({
   headword,
+  sourceLang = 'auto',
+  targetLang = 'auto',
   translatedText,
   isWordMode,
   isTranslating,
   loadingLabel,
 }: DictionaryResultProps) {
+  const { t } = useTranslation();
   const displayWord = headword.trim();
   const showHeadword = displayWord.length > 0 && displayWord.length <= 42 && !displayWord.includes('\n');
 
@@ -97,7 +106,7 @@ export default function DictionaryResult({
     <div className="flex flex-col gap-4">
       {/* 词头与音标 */}
       {(showHeadword || parsed.phonetic) && (
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           {showHeadword && (
             <h2 className="text-xl font-semibold tracking-tight text-[var(--color-ink)]">
               {displayWord}
@@ -108,14 +117,23 @@ export default function DictionaryResult({
               {parsed.phonetic}
             </span>
           )}
+          {!isTranslating && displayWord && (
+            <SpeakButton
+              id="translate:dict:headword"
+              text={displayWord}
+              langHint={sourceLang}
+              label={t('tts.speakHeadword')}
+              size="2xs"
+            />
+          )}
         </div>
       )}
 
-      {/* 词性标签与核心释义 */}
+      {/* 词性标签与核心释义（喇叭紧贴文字末尾内联摆放，悬停显亮，避免右侧图标墙） */}
       {parsed.entries.length > 0 && (
         <div className="flex flex-col gap-2">
           {parsed.entries.map((entry, idx) => (
-            <div key={idx} className="flex items-start gap-2.5">
+            <div key={idx} className="group/entry flex items-start gap-2.5">
               {entry.pos && (
                 <span className="mt-0.5 shrink-0 rounded-md bg-[var(--color-surface-muted)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink-secondary)]">
                   {entry.pos}
@@ -123,26 +141,61 @@ export default function DictionaryResult({
               )}
               <span className="text-[15px] leading-relaxed text-[var(--color-ink)]">
                 {entry.meaning}
+                {!isTranslating && entry.meaning.trim() && (
+                  <SpeakButton
+                    id={`translate:dict:entry:${idx}`}
+                    text={entry.meaning}
+                    langHint={targetLang}
+                    label={t('tts.speakTranslation')}
+                    size="2xs"
+                    inline
+                    className="ml-1 -mt-0.5 opacity-60 sm:opacity-30 sm:group-hover/entry:opacity-100 sm:focus-visible:opacity-100"
+                  />
+                )}
               </span>
             </div>
           ))}
         </div>
       )}
 
-      {/* 双语例句柔色容器 */}
+      {/* 双语例句柔色容器（原文行与译文行各自紧贴末尾内联喇叭） */}
       {parsed.examples.length > 0 && (
         <div className="flex flex-col gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5">
           {parsed.examples.map((ex, idx) => (
             <div
               key={idx}
-              className={
-                idx > 0 ? 'border-t border-[var(--color-border)] pt-3' : undefined
-              }
+              className={`flex flex-col gap-1.5 ${
+                idx > 0 ? 'border-t border-[var(--color-border)] pt-3' : ''
+              }`}
             >
-              <p className="text-sm leading-relaxed text-[var(--color-ink)]">{ex.source}</p>
+              <p className="group/src text-sm leading-relaxed text-[var(--color-ink)]">
+                {ex.source}
+                {!isTranslating && ex.source.trim() && (
+                  <SpeakButton
+                    id={`translate:dict:example:${idx}:src`}
+                    text={ex.source}
+                    langHint={sourceLang}
+                    label={t('tts.speakSource')}
+                    size="2xs"
+                    inline
+                    className="ml-1 -mt-0.5 opacity-60 sm:opacity-30 sm:group-hover/src:opacity-100 sm:focus-visible:opacity-100"
+                  />
+                )}
+              </p>
               {ex.translation && (
-                <p className="mt-1 text-xs leading-relaxed text-[var(--color-ink-secondary)]">
+                <p className="group/dst text-xs leading-relaxed text-[var(--color-ink-secondary)]">
                   {ex.translation}
+                  {!isTranslating && ex.translation.trim() && (
+                    <SpeakButton
+                      id={`translate:dict:example:${idx}:dst`}
+                      text={ex.translation}
+                      langHint={targetLang}
+                      label={t('tts.speakTranslation')}
+                      size="2xs"
+                      inline
+                      className="ml-1 -mt-0.5 opacity-60 sm:opacity-30 sm:group-hover/dst:opacity-100 sm:focus-visible:opacity-100"
+                    />
+                  )}
                 </p>
               )}
             </div>

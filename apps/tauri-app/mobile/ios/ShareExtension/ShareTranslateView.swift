@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -21,6 +22,11 @@ private struct ShareStrings {
     let favorited: String
     let copy: String
     let copied: String
+    let speak: String
+    let loadingSpeech: String
+    let stopSpeak: String
+    let speechFailedPrefix: String
+    let ttsMissingKey: String
     let languages: [(code: String, label: String)]
 
     static let zh = ShareStrings(
@@ -39,6 +45,11 @@ private struct ShareStrings {
         favorited: "已收藏",
         copy: "复制译文",
         copied: "已复制",
+        speak: "朗读",
+        loadingSpeech: "合成中…",
+        stopSpeak: "停止",
+        speechFailedPrefix: "朗读失败：",
+        ttsMissingKey: "请先在 SnapTrans 主应用填写 Gemini 访问密钥后再使用 AI 语音。",
         languages: [
             ("zh-CN", "简体中文"),
             ("en", "英语"),
@@ -66,6 +77,11 @@ private struct ShareStrings {
         favorited: "Saved",
         copy: "Copy",
         copied: "Copied",
+        speak: "Speak",
+        loadingSpeech: "Loading…",
+        stopSpeak: "Stop",
+        speechFailedPrefix: "Speech failed: ",
+        ttsMissingKey: "Please add your Gemini API key in SnapTrans before using AI voice.",
         languages: [
             ("zh-CN", "Chinese (Simplified)"),
             ("en", "English"),
@@ -109,12 +125,20 @@ struct ShareTranslateView: View {
     @State private var copied = false
     @State private var client: SnapTransClient?
     @State private var preferredScheme: ColorScheme?
+    @State private var ttsEngine = "system"
+    @State private var hasApiKey = false
+    @State private var resolvedMode = "sentence"
+    @State private var speechError: String?
+    @StateObject private var speechController = ShareSpeechController()
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.32)
                 .ignoresSafeArea()
-                .onTapGesture(perform: onDismiss)
+                .onTapGesture {
+                    speechController.stop()
+                    onDismiss()
+                }
 
             VStack(alignment: .leading, spacing: 12) {
                 // 顶栏
@@ -140,7 +164,10 @@ struct ShareTranslateView: View {
                         startTranslation(lang: newValue)
                     }
 
-                    Button(action: onDismiss) {
+                    Button {
+                        speechController.stop()
+                        onDismiss()
+                    } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(.secondary)
@@ -148,7 +175,7 @@ struct ShareTranslateView: View {
                     }
                 }
 
-                // 原文摘要
+                // 原文摘要（点按可直接朗读原文）
                 Text(sourceText)
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
@@ -156,6 +183,9 @@ struct ShareTranslateView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .onTapGesture {
+                        triggerSpeak(tag: "source", text: sourceText, langHint: "auto")
+                    }
 
                 // 译文展示区
                 ScrollView {
@@ -182,8 +212,34 @@ struct ShareTranslateView: View {
                 }
                 .frame(minHeight: 110, maxHeight: 220)
 
+                if let speechError {
+                    Text(speechError)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 // 底栏操作
                 HStack(spacing: 10) {
+                    Button {
+                        // 顶部原文卡片已支持点按朗读原文；底栏按钮统一优先朗读译文（词典模式剥离音标与词性前缀）
+                        let speakTarget = extractSpeakableTranslation(translatedText, isWordMode: resolvedMode == "word")
+                        if !speakTarget.isEmpty {
+                            triggerSpeak(tag: "primary", text: speakTarget, langHint: targetLang)
+                        } else {
+                            triggerSpeak(tag: "primary", text: sourceText, langHint: "auto")
+                        }
+                    } label: {
+                        let isPrimaryActive = speechController.activeTag == "primary"
+                        let labelText = (speechController.isLoading && isPrimaryActive)
+                            ? strings.loadingSpeech
+                            : (isPrimaryActive ? strings.stopSpeak : strings.speak)
+                        let iconName = isPrimaryActive ? "stop.fill" : "speaker.wave.2"
+                        Label(labelText, systemImage: iconName)
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+
                     Spacer()
 
                     Button {
@@ -216,6 +272,96 @@ struct ShareTranslateView: View {
         }
         .preferredColorScheme(preferredScheme)
         .onAppear(perform: setupAndTranslate)
+        .onDisappear {
+            speechController.stop()
+        }
+    }
+
+    private func extractSpeakableTranslation(_ raw: String, isWordMode: Bool) -> String {
+        let trimmedRaw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isWordMode, !trimmedRaw.isEmpty else { return trimmedRaw }
+
+        let posPattern = try? NSRegularExpression(
+            pattern: "^(?:n\\.f\\.|n\\.m\\.|vt\\.|vi\\.|adj\\.|adv\\.|prep\\.|conj\\.|pron\\.|interj\\.|num\\.|art\\.|phr\\.|pl\\.|aux\\.|abbr\\.|idiom\\.|n\\.|v\\.)\\s*[:：]?\\s*",
+            options: [.caseInsensitive]
+        )
+        let zhPosPattern = try? NSRegularExpression(
+            pattern: "^(?:名词|动词|形容词|副词|代词|介词|连词|助词|叹词|感叹词|数词|量词|常用语|惯用语|习语|短语|缩略语|固定搭配)\\s*[:：]\\s*"
+        )
+        let sectionPattern = try? NSRegularExpression(
+            pattern: "^(?:\\d+\\.\\s*)?(?:音标/读音|音标|读音|发音|拼音|phonetic|pronunciation|词性与核心释义|词性与释义|词性及释义|核心释义|释义|双语例句|例句|definitions?|meanings?|examples?)\\s*[:：]?\\s*$",
+            options: [.caseInsensitive]
+        )
+        let phoneticHeaderPattern = try? NSRegularExpression(
+            pattern: "^(?:\\d+\\.\\s*)?(?:音标/读音|音标|读音|发音|拼音|phonetic|pronunciation)\\s*[:：]",
+            options: [.caseInsensitive]
+        )
+        let examplesHeaderPattern = try? NSRegularExpression(
+            pattern: "^(?:\\d+\\.\\s*)?(?:双语例句|例句|examples?)\\s*[:：]?",
+            options: [.caseInsensitive]
+        )
+        let phoneticLinePattern = try? NSRegularExpression(
+            pattern: "^(?:(?:英|美|uk|us|ipa)\\s*[:：]?\\s*)?(?:/[^/\\n]{1,64}/|\\[[^\\]\\n]{1,64}\\])$",
+            options: [.caseInsensitive]
+        )
+        let pinyinTonePattern = try? NSRegularExpression(pattern: "[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]")
+        let pinyinLinePattern = try? NSRegularExpression(pattern: "^[a-zA-ZāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüÜ\\s·'\"’-]{1,64}$")
+        let bulletPattern = try? NSRegularExpression(pattern: "^(?:[-*•]|\\d+\\.)\\s*")
+        let leadingTitlePattern = try? NSRegularExpression(
+            pattern: "^(?:\\d+\\.\\s*)?(?:词性与核心释义|词性与释义|词性及释义|核心释义|释义|definitions?|meanings?)\\s*[:：]\\s*",
+            options: [.caseInsensitive]
+        )
+
+        func strip(_ text: String, _ regex: NSRegularExpression?) -> String {
+            guard let regex else { return text }
+            let range = NSRange(location: 0, length: (text as NSString).length)
+            return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "")
+        }
+
+        func matches(_ text: String, _ regex: NSRegularExpression?) -> Bool {
+            guard let regex else { return false }
+            let range = NSRange(location: 0, length: (text as NSString).length)
+            return regex.firstMatch(in: text, options: [], range: range) != nil
+        }
+
+        var meanings: [String] = []
+        for rawLine in trimmedRaw.components(separatedBy: .newlines) {
+            var line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            line = strip(line, try? NSRegularExpression(pattern: "^#{1,6}\\s+"))
+                .replacingOccurrences(of: "**", with: "")
+                .replacingOccurrences(of: "__", with: "")
+                .replacingOccurrences(of: "`", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
+            if matches(line, examplesHeaderPattern) { break }
+            if matches(line, sectionPattern) { continue }
+            if matches(line, phoneticHeaderPattern) { continue }
+            line = strip(strip(line, leadingTitlePattern), bulletPattern).trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
+            if matches(line, phoneticLinePattern) { continue }
+            if matches(line, pinyinTonePattern) && matches(line, pinyinLinePattern) { continue }
+            let stripped = strip(strip(line, posPattern), zhPosPattern).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !stripped.isEmpty {
+                meanings.append(stripped)
+            }
+        }
+        return meanings.isEmpty ? trimmedRaw : meanings.joined(separator: "; ")
+    }
+
+    private func triggerSpeak(tag: String, text: String, langHint: String) {
+        speechError = nil
+        speechController.toggleSpeak(
+            tag: tag,
+            text: text,
+            langHint: langHint,
+            engine: ttsEngine,
+            hasApiKey: hasApiKey,
+            client: client,
+            strings: strings,
+            onError: { msg in
+                speechError = msg
+            }
+        )
     }
 
     private func setupAndTranslate() {
@@ -230,6 +376,8 @@ struct ShareTranslateView: View {
                 let settings = try created.getSettings()
                 DispatchQueue.main.async {
                     client = created
+                    hasApiKey = settings.hasApiKey
+                    ttsEngine = settings.ttsEngine
                     let resolved = ShareStrings.resolve(settings.language)
                     strings = resolved
                     preferredScheme = {
@@ -270,6 +418,7 @@ struct ShareTranslateView: View {
         let callback = SwiftStreamCallback(
             onStarted: { mode in
                 DispatchQueue.main.async {
+                    resolvedMode = mode
                     modeLabel = (mode == "word") ? strings.dictMode : strings.sentenceMode
                 }
             },
@@ -338,4 +487,122 @@ private final class SwiftStreamCallback: FfiStreamCallback {
     func onDelta(text: String) { onDeltaHandler(text) }
     func onCompleted(fullText: String, historyId: Int64) { onCompletedHandler(fullText, historyId) }
     func onError(message: String) { onErrorHandler(message) }
+}
+
+/// 零 WebView 原生朗读控制器：系统语音走 AVSpeechSynthesizer，AI 语音走 AVAudioPlayer 内存播报 WAV
+private final class ShareSpeechController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    @Published var activeTag: String?
+    @Published var isLoading = false
+
+    private let synthesizer = AVSpeechSynthesizer()
+    private var audioPlayer: AVAudioPlayer?
+    private var sessionSeq = 0
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    func stop() {
+        sessionSeq += 1
+        activeTag = nil
+        isLoading = false
+        if synthesizer.isSpeaking {
+            synthesizer.stopSpeaking(at: .immediate)
+        }
+        audioPlayer?.stop()
+        audioPlayer = nil
+    }
+
+    func toggleSpeak(
+        tag: String,
+        text: String,
+        langHint: String,
+        engine: String,
+        hasApiKey: Bool,
+        client: SnapTransClient?,
+        strings: ShareStrings,
+        onError: @escaping (String) -> Void
+    ) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        if activeTag == tag {
+            stop()
+            return
+        }
+
+        stop()
+        let mySeq = sessionSeq
+        activeTag = tag
+
+        if engine == "ai" {
+            guard hasApiKey else {
+                activeTag = nil
+                onError(strings.ttsMissingKey)
+                return
+            }
+            guard let client else {
+                activeTag = nil
+                return
+            }
+            isLoading = true
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                do {
+                    let wavBytes = try client.synthesizeSpeech(text: trimmed)
+                    DispatchQueue.main.async {
+                        guard let self, self.sessionSeq == mySeq else { return }
+                        self.isLoading = false
+                        do {
+                            let player = try AVAudioPlayer(data: Data(wavBytes))
+                            player.delegate = self
+                            self.audioPlayer = player
+                            player.play()
+                        } catch {
+                            self.activeTag = nil
+                            onError("\(strings.speechFailedPrefix)\(error.localizedDescription)")
+                        }
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        guard let self, self.sessionSeq == mySeq else { return }
+                        self.isLoading = false
+                        self.activeTag = nil
+                        onError("\(strings.speechFailedPrefix)\(error.localizedDescription)")
+                    }
+                }
+            }
+            return
+        }
+
+        // 系统原生 AVSpeechSynthesizer（零费用离线）
+        let resolvedLang = client?.detectSpeechLanguage(text: trimmed, langHint: langHint)
+            ?? (langHint == "auto" ? "en" : langHint)
+        let utterance = AVSpeechUtterance(string: trimmed)
+        utterance.voice = AVSpeechSynthesisVoice(language: resolvedLang)
+        synthesizer.speak(utterance)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            self?.activeTag = nil
+            self?.isLoading = false
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            self?.activeTag = nil
+            self?.isLoading = false
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.audioPlayer === player else { return }
+            self.audioPlayer = nil
+            self.activeTag = nil
+            self.isLoading = false
+        }
+    }
 }

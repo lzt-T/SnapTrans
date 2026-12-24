@@ -3,6 +3,8 @@ interface SnapTransAndroidBridge {
   setSystemBarTheme?: (isDark: boolean) => void;
   readClipboardText?: () => string;
   shareText?: (title: string, content: string) => void;
+  speakSystemText?: (text: string, lang: string, sessionId: string) => void;
+  stopSystemSpeech?: () => void;
 }
 
 declare global {
@@ -71,5 +73,30 @@ export function shareNativeText(title: string, text: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** 判断当前环境是否具备 Android 原生系统 TTS 桥接 */
+export function hasAndroidNativeTts(): boolean {
+  return typeof window !== 'undefined' && typeof window.SnapTransAndroid?.speakSystemText === 'function';
+}
+
+/** 调用 Android 原生 TextToSpeech 朗读文本，成功发起返回 true */
+export function speakAndroidSystemText(text: string, lang: string, sessionId: string): boolean {
+  if (!hasAndroidNativeTts()) return false;
+  try {
+    window.SnapTransAndroid?.speakSystemText?.(text, lang, sessionId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 停止 Android 原生 TextToSpeech 朗读 */
+export function stopAndroidSystemSpeech(): void {
+  try {
+    window.SnapTransAndroid?.stopSystemSpeech?.();
+  } catch {
+    // 忽略旧壳异常
   }
 }

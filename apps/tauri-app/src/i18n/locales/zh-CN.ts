@@ -198,7 +198,7 @@ export const zhCN = {
   },
   settings: {
     title: '设置',
-    srDescription: '配置访问密钥、全局快捷键、翻译风格、默认目标语言、界面语言与外观主题',
+    srDescription: '配置访问密钥、全局快捷键、翻译风格、朗读语音、默认目标语言、界面语言与外观主题',
     apiKeyLabel: 'Gemini 访问密钥',
     apiKeyPlaceholder: '粘贴你的密钥（仅保存在本机）',
     showKeyAria: '显示密钥',
@@ -221,6 +221,10 @@ export const zhCN = {
       light: '浅色',
       dark: '深色',
     },
+    ttsSectionLabel: '朗读语音',
+    ttsEngineLabel: '朗读方式',
+    ttsVoiceLabel: 'AI 音色',
+    ttsMissingKeyHint: '使用 AI 语音前请先填写上方访问密钥',
     updatesTitle: '软件更新',
     currentVersion: '当前版本 v{{version}}',
     autoCheckHint: '自动检查并提示可用更新',
@@ -253,6 +257,44 @@ export const zhCN = {
     continueInstall: '继续安装',
     updateFailed: '更新失败，请稍后重试',
     checkUpdateFailed: '检查更新失败',
+  },
+  tts: {
+    engines: {
+      system: '系统语音',
+      ai: 'AI 语音',
+    },
+    voices: {
+      Kore: {
+        name: '清晰沉稳',
+        description: '咬字干练，适合单词与正文朗读',
+      },
+      Zephyr: {
+        name: '明亮轻快',
+        description: '清亮自然，听感轻盈舒适',
+      },
+      Puck: {
+        name: '活力自然',
+        description: '富有朝气，适合日常对话例句',
+      },
+      Charon: {
+        name: '温和知性',
+        description: '平缓清晰，适合长句与资讯阅读',
+      },
+      Sulafat: {
+        name: '温暖亲切',
+        description: '柔和温暖，长时间聆听更放松',
+      },
+    },
+    speak: '朗读',
+    speakSource: '朗读原文',
+    speakTranslation: '朗读译文',
+    speakHeadword: '朗读词条',
+    speakExample: '朗读例句',
+    stopSpeaking: '停止朗读',
+    synthesizing: '正在合成语音…',
+    missingKeyError: '请先在设置中填写访问密钥后再使用 AI 语音',
+    speakFailed: '朗读失败，请稍后重试',
+    systemUnavailable: '系统语音当前不可用，请检查系统语音服务或切换为 AI 语音',
   },
 } as const;
 

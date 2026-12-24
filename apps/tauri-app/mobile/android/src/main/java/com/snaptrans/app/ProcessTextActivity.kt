@@ -9,8 +9,11 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -57,6 +60,12 @@ private data class PopupStrings(
     val actionFailed: (String) -> String,
     val copied: String,
     val copyTranslation: String,
+    val speak: String,
+    val loadingSpeech: String,
+    val stopSpeak: String,
+    val speechFailed: (String) -> String,
+    val ttsSystemUnavailable: String,
+    val ttsMissingKey: String,
     val openSettings: String,
     val languages: List<Pair<String, String>>,
 ) {
@@ -82,6 +91,12 @@ private data class PopupStrings(
             actionFailed = { "操作失败：$it" },
             copied = "已复制译文",
             copyTranslation = "复制译文",
+            speak = "朗读",
+            loadingSpeech = "合成中…",
+            stopSpeak = "停止",
+            speechFailed = { "朗读失败：$it" },
+            ttsSystemUnavailable = "系统语音不可用，请检查语音设置或切换为 AI 语音",
+            ttsMissingKey = "请先在 SnapTrans 主应用填写 Gemini 访问密钥后再使用 AI 语音",
             openSettings = "打开 SnapTrans 设置",
             languages = listOf(
                 "zh-CN" to "简体中文",
@@ -115,6 +130,12 @@ private data class PopupStrings(
             actionFailed = { "Action failed: $it" },
             copied = "Translation copied",
             copyTranslation = "Copy",
+            speak = "Speak",
+            loadingSpeech = "Loading…",
+            stopSpeak = "Stop",
+            speechFailed = { "Speech failed: $it" },
+            ttsSystemUnavailable = "System voice is unavailable. Check speech settings or switch to AI voice",
+            ttsMissingKey = "Please enter your Gemini API key in SnapTrans before using AI voice",
             openSettings = "Open SnapTrans Settings",
             languages = listOf(
                 "zh-CN" to "Chinese (Simplified)",
@@ -157,6 +178,7 @@ class ProcessTextActivity : Activity() {
 
     private lateinit var resultView: TextView
     private lateinit var statusBadge: TextView
+    private lateinit var speakBtn: Button
     private lateinit var favoriteBtn: Button
     private lateinit var copyBtn: Button
     private lateinit var openAppBtn: Button
@@ -169,7 +191,17 @@ class ProcessTextActivity : Activity() {
     private var targetLangCode = "zh-CN"
     private var isSpinnerReady = false
     private var hasApiKey = false
+    private var resolvedMode = "sentence"
+    private var ttsEngine = "system"
     private var strings: PopupStrings = PopupStrings.resolve("system")
+
+    private var textToSpeech: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSystemSpeech: Pair<String, String>? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var speechSessionSeq = 0L
+    private var activeSpeechTag: String? = null
+    private var isSpeechLoading = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -299,6 +331,13 @@ class ProcessTextActivity : Activity() {
                 cornerRadius = dp(10).toFloat()
             }
         }
+        if (::speakBtn.isInitialized) {
+            speakBtn.setTextColor(textPrimary)
+            speakBtn.background = GradientDrawable().apply {
+                setColor(badgeBg)
+                cornerRadius = dp(10).toFloat()
+            }
+        }
         if (::favoriteBtn.isInitialized) {
             favoriteBtn.setTextColor(if (isFavorite) starFg else textPrimary)
             favoriteBtn.background = GradientDrawable().apply {
@@ -329,6 +368,7 @@ class ProcessTextActivity : Activity() {
         strings = PopupStrings.resolve(pref)
         if (::openAppBtn.isInitialized) openAppBtn.text = strings.openSettings
         if (::copyBtn.isInitialized) copyBtn.text = strings.copyTranslation
+        updateSpeakButtonLabel()
         if (::favoriteBtn.isInitialized) {
             favoriteBtn.text = if (isFavorite) strings.favorited else strings.favorite
         }
@@ -355,8 +395,278 @@ class ProcessTextActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopSpeech()
+        try {
+            textToSpeech?.shutdown()
+        } catch (_: Throwable) {
+            // 忽略销毁异常
+        }
+        textToSpeech = null
+        ttsReady = false
+        val tempWav = File(cacheDir, "snaptrans_tts_last.wav")
+        if (tempWav.exists()) {
+            tempWav.delete()
+        }
         executor.shutdownNow()
         super.onDestroy()
+    }
+
+    /** 从词典输出中提取可读释义正文（过滤音标、小标题与词性前缀，便于目标语言朗读） */
+    private fun extractSpeakableTranslation(raw: String): String {
+        if (resolvedMode != "word") return raw.trim()
+        val posPrefix = Regex("^(?:n\\.f\\.|n\\.m\\.|vt\\.|vi\\.|adj\\.|adv\\.|prep\\.|conj\\.|pron\\.|interj\\.|num\\.|art\\.|phr\\.|pl\\.|aux\\.|abbr\\.|idiom\\.|n\\.|v\\.)\\s*[:：]?\\s*", RegexOption.IGNORE_CASE)
+        val zhPosPrefix = Regex("^(?:名词|动词|形容词|副词|代词|介词|连词|助词|叹词|感叹词|数词|量词|常用语|惯用语|习语|短语|缩略语|固定搭配)\\s*[:：]\\s*")
+        val sectionPrefix = Regex("^(?:\\d+\\.\\s*)?(?:音标/读音|音标|读音|发音|拼音|phonetic|pronunciation|词性与核心释义|词性与释义|词性及释义|核心释义|释义|双语例句|例句|definitions?|meanings?|examples?)\\s*[:：]?\\s*$", RegexOption.IGNORE_CASE)
+        val phoneticLine = Regex("^(?:(?:英|美|uk|us|ipa)\\s*[:：]?\\s*)?(?:/[^/\\n]{1,64}/|\\[[^\\]\\n]{1,64}\\])$", RegexOption.IGNORE_CASE)
+        val pinyinLine = Regex("^[a-zA-ZāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüÜ\\s·'\"’-]{1,64}$")
+        val pinyinTone = Regex("[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]")
+        val bulletPrefix = Regex("^(?:[-*•]|\\d+\\.)\\s*")
+        val leadingTitlePrefix = Regex("^(?:\\d+\\.\\s*)?(?:词性与核心释义|词性与释义|词性及释义|核心释义|释义|definitions?|meanings?)\\s*[:：]\\s*", RegexOption.IGNORE_CASE)
+        val examplesHeader = Regex("^(?:\\d+\\.\\s*)?(?:双语例句|例句|examples?)\\s*[:：]?", RegexOption.IGNORE_CASE)
+
+        val meanings = mutableListOf<String>()
+        for (rawLine in raw.lines()) {
+            var line = rawLine.trim()
+                .replace(Regex("^#{1,6}\\s+"), "")
+                .replace("**", "")
+                .replace("__", "")
+                .replace("`", "")
+                .trim()
+            if (line.isEmpty()) continue
+            if (examplesHeader.containsMatchIn(line)) break
+            if (sectionPrefix.matches(line)) continue
+            if (Regex("^(?:\\d+\\.\\s*)?(?:音标/读音|音标|读音|发音|拼音|phonetic|pronunciation)\\s*[:：]", RegexOption.IGNORE_CASE).containsMatchIn(line)) continue
+            line = line.replace(leadingTitlePrefix, "").replace(bulletPrefix, "").trim()
+            if (line.isEmpty()) continue
+            if (phoneticLine.matches(line)) continue
+            if (pinyinTone.containsMatchIn(line) && pinyinLine.matches(line)) continue
+            val stripped = line.replace(posPrefix, "").replace(zhPosPrefix, "").trim()
+            if (stripped.isNotEmpty()) {
+                meanings.add(stripped)
+            }
+        }
+        return if (meanings.isNotEmpty()) meanings.joinToString("；") else raw.trim()
+    }
+
+    /** 刷新底栏朗读按钮文字 */
+    private fun updateSpeakButtonLabel() {
+        if (!::speakBtn.isInitialized) return
+        speakBtn.text = when {
+            isSpeechLoading && activeSpeechTag == "primary" -> strings.loadingSpeech
+            activeSpeechTag == "primary" -> strings.stopSpeak
+            else -> strings.speak
+        }
+    }
+
+    /** 停止全部正在进行的系统或 AI 朗读并释放播放器 */
+    private fun stopSpeech() {
+        speechSessionSeq += 1
+        activeSpeechTag = null
+        isSpeechLoading = false
+        pendingSystemSpeech = null
+        try {
+            textToSpeech?.stop()
+        } catch (_: Throwable) {
+            // 忽略停止异常
+        }
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Throwable) {
+            // 忽略未开始播放器异常
+        }
+        try {
+            mediaPlayer?.release()
+        } catch (_: Throwable) {
+            // 忽略释放异常
+        }
+        mediaPlayer = null
+        runOnUiThread { updateSpeakButtonLabel() }
+    }
+
+    /** 切换指定目标（原文或译文）的朗读状态 */
+    private fun toggleSpeak(tag: String, text: String, langHint: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        if (activeSpeechTag == tag) {
+            stopSpeech()
+            return
+        }
+
+        stopSpeech()
+        val mySeq = speechSessionSeq
+        activeSpeechTag = tag
+
+        if (ttsEngine == "ai") {
+            if (!hasApiKey) {
+                activeSpeechTag = null
+                Toast.makeText(this, strings.ttsMissingKey, Toast.LENGTH_LONG).show()
+                updateSpeakButtonLabel()
+                return
+            }
+            val activeClient = client ?: run {
+                activeSpeechTag = null
+                updateSpeakButtonLabel()
+                return
+            }
+            isSpeechLoading = true
+            updateSpeakButtonLabel()
+
+            executor.execute {
+                try {
+                    val wavBytes = activeClient.synthesizeSpeech(trimmed)
+                    if (speechSessionSeq != mySeq || isFinishing || isDestroyed) return@execute
+                    val tempWav = File(cacheDir, "snaptrans_tts_last.wav")
+                    tempWav.writeBytes(wavBytes)
+                    runOnUiThread {
+                        if (speechSessionSeq != mySeq || isFinishing || isDestroyed) return@runOnUiThread
+                        isSpeechLoading = false
+                        updateSpeakButtonLabel()
+                        playWavFile(tempWav, mySeq)
+                    }
+                } catch (t: Throwable) {
+                    if (speechSessionSeq != mySeq) return@execute
+                    runOnUiThread {
+                        activeSpeechTag = null
+                        isSpeechLoading = false
+                        updateSpeakButtonLabel()
+                        Toast.makeText(
+                            this,
+                            strings.speechFailed(t.message?.takeIf { it.isNotBlank() } ?: formatErrorSummary(t)),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            }
+            return
+        }
+
+        // 系统原生 TextToSpeech（零费用离线）
+        val resolvedLang = try {
+            client?.detectSpeechLanguage(trimmed, langHint) ?: if (langHint == "auto") "en" else langHint
+        } catch (_: Throwable) {
+            if (langHint == "auto") "en" else langHint
+        }
+        updateSpeakButtonLabel()
+        speakWithSystemTts(trimmed, resolvedLang, mySeq)
+    }
+
+    /** 使用 MediaPlayer 播报 AI 合成的 24kHz WAV 临时文件 */
+    private fun playWavFile(wavFile: File, mySeq: Long) {
+        try {
+            val player = MediaPlayer()
+            mediaPlayer = player
+            player.setDataSource(wavFile.absolutePath)
+            player.setOnCompletionListener {
+                if (speechSessionSeq == mySeq) {
+                    stopSpeech()
+                }
+            }
+            player.setOnErrorListener { _, _, _ ->
+                if (speechSessionSeq == mySeq) {
+                    stopSpeech()
+                }
+                true
+            }
+            player.prepare()
+            player.start()
+        } catch (t: Throwable) {
+            if (speechSessionSeq == mySeq) {
+                activeSpeechTag = null
+                isSpeechLoading = false
+                updateSpeakButtonLabel()
+                Toast.makeText(this, strings.speechFailed(formatErrorSummary(t)), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** 懒初始化并使用 Android TextToSpeech 朗读文本 */
+    private fun speakWithSystemTts(text: String, lang: String, mySeq: Long) {
+        val current = textToSpeech
+        if (current != null && ttsReady) {
+            runSystemUtterance(current, text, lang, mySeq)
+            return
+        }
+        pendingSystemSpeech = text to lang
+        if (current != null) return
+        try {
+            textToSpeech = TextToSpeech(applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsReady = true
+                    textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            if (utteranceId == speechSessionSeq.toString()) {
+                                runOnUiThread {
+                                    activeSpeechTag = null
+                                    updateSpeakButtonLabel()
+                                }
+                            }
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            if (utteranceId == speechSessionSeq.toString()) {
+                                runOnUiThread {
+                                    activeSpeechTag = null
+                                    updateSpeakButtonLabel()
+                                }
+                            }
+                        }
+                        override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                            if (utteranceId == speechSessionSeq.toString()) {
+                                runOnUiThread {
+                                    activeSpeechTag = null
+                                    updateSpeakButtonLabel()
+                                }
+                            }
+                        }
+                    })
+                    val pending = pendingSystemSpeech
+                    pendingSystemSpeech = null
+                    val engine = textToSpeech
+                    if (pending != null && engine != null) {
+                        runSystemUtterance(engine, pending.first, pending.second, speechSessionSeq)
+                    }
+                } else {
+                    ttsReady = false
+                    pendingSystemSpeech = null
+                    runOnUiThread {
+                        activeSpeechTag = null
+                        updateSpeakButtonLabel()
+                        Toast.makeText(this, strings.ttsSystemUnavailable, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            ttsReady = false
+            pendingSystemSpeech = null
+            activeSpeechTag = null
+            updateSpeakButtonLabel()
+            Toast.makeText(this, strings.ttsSystemUnavailable, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun runSystemUtterance(engine: TextToSpeech, text: String, lang: String, mySeq: Long) {
+        try {
+            engine.language = Locale.forLanguageTag(lang.ifBlank { "en" })
+            val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, mySeq.toString())
+            if (res != TextToSpeech.SUCCESS) {
+                runOnUiThread {
+                    if (speechSessionSeq == mySeq) {
+                        activeSpeechTag = null
+                        updateSpeakButtonLabel()
+                        Toast.makeText(this, strings.ttsSystemUnavailable, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            runOnUiThread {
+                if (speechSessionSeq == mySeq) {
+                    activeSpeechTag = null
+                    updateSpeakButtonLabel()
+                    Toast.makeText(this, strings.ttsSystemUnavailable, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     /** 初始化共享数据库客户端并读取主 App 设置后启动流式翻译 */
@@ -374,6 +684,7 @@ class ProcessTextActivity : Activity() {
                 client = created
                 val settings = created.getSettings()
                 hasApiKey = settings.hasApiKey
+                ttsEngine = settings.ttsEngine
                 targetLangCode = settings.defaultTargetLang.ifBlank {
                     if (PopupStrings.resolve(settings.language).isZh) "zh-CN" else "en"
                 }
@@ -422,6 +733,7 @@ class ProcessTextActivity : Activity() {
         var errorReported = false
         val callback = object : FfiStreamCallback {
             override fun onStarted(resolvedMode: String) {
+                this@ProcessTextActivity.resolvedMode = resolvedMode
                 runOnUiThread {
                     statusBadge.text = if (resolvedMode == "word") strings.dictMode else strings.sentenceMode
                 }
@@ -590,13 +902,16 @@ class ProcessTextActivity : Activity() {
         header.addView(languageSpinner)
         header.addView(closeBtnView)
 
-        // 原文摘要
+        // 原文摘要（支持点击直接朗读原文）
         sourceView = TextView(this).apply {
             text = sourceText
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener {
+                toggleSpeak("source", sourceText, "auto")
+            }
         }
 
         // 流式译文展示区
@@ -617,10 +932,24 @@ class ProcessTextActivity : Activity() {
             setOnClickListener { openMainApp() }
         }
 
-        // 底栏操作：收藏与复制
+        // 底栏操作：朗读、收藏与复制
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
+        }
+        speakBtn = Button(this).apply {
+            text = strings.speak
+            isAllCaps = false
+            setOnClickListener {
+                // 顶部原文卡片已支持点按朗读原文；底栏按钮统一优先朗读译文（词典模式剥离音标与词性前缀）
+                val rawTarget = translatedBuffer.toString().ifBlank { resultView.text?.toString().orEmpty() }
+                val speakTarget = extractSpeakableTranslation(rawTarget)
+                if (speakTarget.isNotBlank()) {
+                    toggleSpeak("primary", speakTarget, targetLangCode)
+                } else {
+                    toggleSpeak("primary", sourceText, "auto")
+                }
+            }
         }
         favoriteBtn = Button(this).apply {
             text = strings.favorite
@@ -634,9 +963,12 @@ class ProcessTextActivity : Activity() {
             isAllCaps = false
             setOnClickListener { copyResult() }
         }
+        footer.addView(speakBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
+        ).apply { marginEnd = dp(8) })
         footer.addView(favoriteBtn, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
-        ).apply { marginEnd = dp(10) })
+        ).apply { marginEnd = dp(8) })
         footer.addView(copyBtn, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
         ))

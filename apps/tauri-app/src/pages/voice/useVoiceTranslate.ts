@@ -9,6 +9,7 @@ import {
   toggleFavorite,
 } from '@/services/translateService';
 import { useSettingsStore } from '@/stores/useSettingsStore';
+import { useTtsStore } from '@/stores/useTtsStore';
 import type { VoiceTranscriptItem, VoiceTranslateEvent } from '@/types/translate';
 import { PcmAudioPlayer, VoiceRecorder } from './audioEngine';
 
@@ -178,6 +179,7 @@ export function useVoiceTranslate(onOpenSettings: () => void) {
     }
 
     isStoppingRef.current = false;
+    useTtsStore.getState().stop();
     setErrorMessage('');
     setElapsedSec(0);
     historyIdRef.current = null;

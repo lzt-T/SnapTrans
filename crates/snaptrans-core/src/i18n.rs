@@ -306,6 +306,64 @@ pub mod messages {
             AppLocale::En => "No translatable selected text detected",
         }
     }
+
+    pub fn empty_tts_input(locale: AppLocale) -> &'static str {
+        match locale {
+            AppLocale::ZhCn => "没有可朗读的文本内容",
+            AppLocale::En => "No text available to speak",
+        }
+    }
+
+    pub fn tts_missing_api_key(locale: AppLocale) -> &'static str {
+        match locale {
+            AppLocale::ZhCn => "请先在设置中填写 Gemini API Key 后再使用 AI 语音",
+            AppLocale::En => "Please enter your Gemini API Key in Settings to use AI voice",
+        }
+    }
+
+    pub fn tts_http_failed(locale: AppLocale, status: reqwest::StatusCode) -> String {
+        match locale {
+            AppLocale::ZhCn => format!("HTTP {status}：语音合成请求失败，请检查网络或 API Key"),
+            AppLocale::En => format!(
+                "HTTP {status}: Speech synthesis failed. Please check your network or API Key"
+            ),
+        }
+    }
+
+    pub fn tts_empty_audio(locale: AppLocale) -> &'static str {
+        match locale {
+            AppLocale::ZhCn => "未收到有效音频数据，请重试",
+            AppLocale::En => "No valid audio data was returned. Please try again",
+        }
+    }
+
+    pub fn tts_system_unavailable(locale: AppLocale, detail: &str) -> String {
+        match locale {
+            AppLocale::ZhCn => format!("系统语音服务不可用：{detail}"),
+            AppLocale::En => format!("System voice service is unavailable: {detail}"),
+        }
+    }
+
+    pub fn tts_system_speak_failed(locale: AppLocale, detail: &str) -> String {
+        match locale {
+            AppLocale::ZhCn => format!("系统语音朗读失败：{detail}"),
+            AppLocale::En => format!("System voice playback failed: {detail}"),
+        }
+    }
+
+    pub fn tts_system_mobile_only(locale: AppLocale) -> &'static str {
+        match locale {
+            AppLocale::ZhCn => "当前平台系统语音请通过原生语音接口调用",
+            AppLocale::En => "System voice on this platform must be invoked natively",
+        }
+    }
+
+    pub fn tts_invalid_voice(locale: AppLocale, voice: &str) -> String {
+        match locale {
+            AppLocale::ZhCn => format!("不支持的音色：{voice}"),
+            AppLocale::En => format!("Unsupported voice: {voice}"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -332,5 +390,25 @@ mod tests {
         assert_eq!(AppLocale::resolve("system"), AppLocale::detect_system());
         assert_eq!(default_target_lang_for_locale(AppLocale::ZhCn), "zh-CN");
         assert_eq!(default_target_lang_for_locale(AppLocale::En), "en");
+    }
+
+    #[test]
+    fn english_tts_messages_contain_no_cjk() {
+        let samples = vec![
+            messages::empty_tts_input(AppLocale::En).to_string(),
+            messages::tts_missing_api_key(AppLocale::En).to_string(),
+            messages::tts_http_failed(AppLocale::En, reqwest::StatusCode::UNAUTHORIZED),
+            messages::tts_empty_audio(AppLocale::En).to_string(),
+            messages::tts_system_unavailable(AppLocale::En, "missing backend"),
+            messages::tts_system_speak_failed(AppLocale::En, "device busy"),
+            messages::tts_system_mobile_only(AppLocale::En).to_string(),
+            messages::tts_invalid_voice(AppLocale::En, "bad"),
+        ];
+        for msg in samples {
+            assert!(
+                !msg.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch)),
+                "unexpected CJK character in English message: {msg}"
+            );
+        }
     }
 }

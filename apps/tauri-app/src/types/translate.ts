@@ -7,6 +7,18 @@ export type AppLanguage = 'system' | 'zh-CN' | 'en';
 /** 主题偏好 */
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+/** 朗读引擎偏好：系统原生语音或 AI 语音（复用 Gemini Key） */
+export type TtsEngine = 'system' | 'ai';
+
+/** 精选 AI 朗读音色标识 */
+export type TtsVoiceId = 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Sulafat';
+
+/** Rust 端通过 Tauri Channel 推送的 AI 语音流式事件 */
+export type TtsStreamEvent =
+  | { type: 'audioChunk'; pcm_base64: string; sample_rate: number }
+  | { type: 'completed' }
+  | { type: 'error'; code: string | null; message: string };
+
 /** 翻译请求参数 */
 export interface TranslateRequest {
   text: string;
@@ -43,6 +55,8 @@ export interface AppSettings {
   defaultTargetLang: string;
   theme: ThemeMode;
   language: AppLanguage;
+  ttsEngine: TtsEngine;
+  ttsVoice: TtsVoiceId;
   shortcutScreenshot: string;
   shortcutToggleMain: string;
   autoCheckUpdates: boolean;

@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use snaptrans_core::i18n::messages;
 use snaptrans_core::{
-    resolve_translate_mode, AppLocale, GeminiTranslator, Storage, TranslateMode,
+    detect_speech_language as core_detect_speech_language, resolve_translate_mode, AppLocale,
+    CoreError, GeminiTranslator, GeminiTtsSynthesizer, Storage, TranslateMode, TtsAudioCache,
 };
 use thiserror::Error;
 
@@ -36,6 +37,10 @@ pub struct FfiSettings {
     pub language: String,
     /// 外观主题偏好（`"system"` / `"light"` / `"dark"`）
     pub theme: String,
+    /// 朗读引擎偏好（`"system"` / `"ai"`）
+    pub tts_engine: String,
+    /// AI 朗读音色偏好（默认 `"Kore"`）
+    pub tts_voice: String,
 }
 
 /// 单次划词翻译完成后的返回结果
@@ -65,6 +70,7 @@ pub struct SnapTransClient {
     storage: Storage,
     http_client: reqwest::Client,
     runtime: tokio::runtime::Runtime,
+    tts_cache: Arc<TtsAudioCache>,
 }
 
 #[uniffi::export]
@@ -96,10 +102,11 @@ impl SnapTransClient {
             storage,
             http_client,
             runtime,
+            tts_cache: Arc::new(TtsAudioCache::default()),
         }))
     }
 
-    /// 读取共享设置快照（是否已配置密钥、默认目标语言、模型与界面语言）
+    /// 读取共享设置快照（是否已配置密钥、默认目标语言、模型、界面语言与朗读配置）
     pub fn get_settings(&self) -> Result<FfiSettings, FfiError> {
         let settings = self
             .storage
@@ -111,7 +118,40 @@ impl SnapTransClient {
             gemini_model: settings.gemini_model,
             language: settings.language,
             theme: settings.theme,
+            tts_engine: settings.tts_engine,
+            tts_voice: settings.tts_voice,
         })
+    }
+
+    /// 面向系统语音的轻量语种检测（传入 `auto` 或空时基于文本自动推导）
+    pub fn detect_speech_language(&self, text: String, lang_hint: String) -> String {
+        core_detect_speech_language(&text, &lang_hint).to_string()
+    }
+
+    /// 使用共享密钥与精选音色合成 AI 语音，返回标准 24kHz RIFF/WAV 字节（复用内存 LRU 缓存）
+    pub fn synthesize_speech(&self, text: String) -> Result<Vec<u8>, FfiError> {
+        let system_locale = AppLocale::detect_system();
+        let settings = self
+            .storage
+            .get_settings()
+            .map_err(|e| FfiError::from_msg(e.localized(system_locale)))?;
+        let locale = AppLocale::resolve(&settings.language);
+        let api_key = settings.gemini_api_key.trim().to_string();
+        if api_key.is_empty() {
+            return Err(FfiError::from_msg(messages::missing_api_key_main_app(locale)));
+        }
+        let voice = settings.tts_voice.clone();
+        let synthesizer =
+            GeminiTtsSynthesizer::new_with_cache(self.http_client.clone(), self.tts_cache.clone());
+
+        self.runtime
+            .block_on(synthesizer.synthesize_wav(&api_key, &voice, &text, locale))
+            .map_err(|err| match err {
+                CoreError::MissingApiKey => {
+                    FfiError::from_msg(messages::missing_api_key_main_app(locale))
+                }
+                other => FfiError::from_msg(other.localized(locale)),
+            })
     }
 
     /// 预判选中文本应走词典释义（word）还是整句翻译（sentence）
@@ -246,6 +286,17 @@ mod tests {
         assert!(!settings.has_api_key);
         assert_eq!(settings.language, "system");
         assert_eq!(settings.theme, "system");
+        assert_eq!(settings.tts_engine, "system");
+        assert_eq!(settings.tts_voice, "Kore");
+
+        assert_eq!(
+            client.detect_speech_language("こんにちは".to_string(), "auto".to_string()),
+            "ja"
+        );
+        assert_eq!(
+            client.detect_speech_language("Hello".to_string(), "zh-CN".to_string()),
+            "zh-CN"
+        );
 
         assert_eq!(client.detect_mode("serendipity".to_string()), "word");
         assert_eq!(
@@ -257,10 +308,20 @@ mod tests {
         let mut s = storage.get_settings().unwrap();
         s.language = "en".to_string();
         s.theme = "dark".to_string();
+        s.tts_engine = "ai".to_string();
+        s.tts_voice = "Zephyr".to_string();
         storage.save_settings(&s).unwrap();
         let updated_settings = client.get_settings().unwrap();
         assert_eq!(updated_settings.language, "en");
         assert_eq!(updated_settings.theme, "dark");
+        assert_eq!(updated_settings.tts_engine, "ai");
+        assert_eq!(updated_settings.tts_voice, "Zephyr");
+
+        let tts_err = client.synthesize_speech("hello".to_string()).unwrap_err();
+        assert_eq!(
+            tts_err.to_string(),
+            messages::missing_api_key_main_app(AppLocale::En)
+        );
 
         let errors_en = Arc::new(Mutex::new(Vec::new()));
         let cb_en = Box::new(RecordingCallback {

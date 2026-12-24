@@ -25,10 +25,12 @@ import {
   getLanguagePreferenceOptions,
   getTargetLanguages,
   getThemeOptions,
+  getTtsEngineOptions,
+  getTtsVoiceOptions,
 } from '@/constants/languages';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
-import type { AppLanguage, AppSettings } from '@/types/translate';
+import type { AppLanguage, AppSettings, TtsEngine, TtsVoiceId } from '@/types/translate';
 import { isIosPlatform, isMobilePlatform } from '@/utils/platform';
 
 interface SettingsDialogProps {
@@ -78,6 +80,8 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const targetLanguages = getTargetLanguages();
   const languageOptions = getLanguagePreferenceOptions();
   const themeOptions = getThemeOptions();
+  const ttsEngineOptions = getTtsEngineOptions();
+  const ttsVoiceOptions = getTtsVoiceOptions();
 
   const hasAvailableUpdate =
     updateSnapshot.status === 'available' ||
@@ -309,6 +313,71 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          {/* 朗读语音 */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
+                {t('settings.ttsEngineLabel')}
+              </span>
+              <Select
+                value={draft.ttsEngine}
+                onValueChange={(value) =>
+                  setDraft((prev) => ({ ...prev, ttsEngine: value as TtsEngine }))
+                }
+              >
+                <SelectTrigger
+                  aria-label={t('settings.ttsEngineLabel')}
+                  className="h-9 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 text-sm hover:border-[var(--color-border-strong)] focus-visible:bg-[var(--color-surface)]"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ttsEngineOptions.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {draft.ttsEngine === 'ai' && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-[var(--color-ink-secondary)]">
+                  {t('settings.ttsVoiceLabel')}
+                </span>
+                <Select
+                  value={draft.ttsVoice}
+                  onValueChange={(value) =>
+                    setDraft((prev) => ({ ...prev, ttsVoice: value as TtsVoiceId }))
+                  }
+                >
+                  <SelectTrigger
+                    aria-label={t('settings.ttsVoiceLabel')}
+                    className="h-9 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 text-sm hover:border-[var(--color-border-strong)] focus-visible:bg-[var(--color-surface)]"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ttsVoiceOptions.map((voice) => (
+                      <SelectItem key={voice.id} value={voice.id}>
+                        <span>{voice.name}</span>
+                        <span className="ml-2 text-xs text-[var(--color-ink-muted)]">
+                          {voice.description}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {!draft.geminiApiKey.trim() && (
+                  <p className="text-xs text-[var(--color-star)]">
+                    {t('settings.ttsMissingKeyHint')}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* 界面语言 */}

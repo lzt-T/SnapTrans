@@ -16,7 +16,7 @@ const LABELED_IPA_REGEX = /^(?:英|美|uk|us|ipa)\s*[:：]?\s*(?:\/[^/\n]{1,64}\
 const PINYIN_TONE_REGEX = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/;
 const PINYIN_LINE_REGEX = /^[a-zA-ZāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüÜ\s·'"’-]{1,64}$/;
 const EN_POS_LINE_REGEX =
-  /^((?:n\.f\.|n\.m\.|vt\.|vi\.|adj\.|adv\.|prep\.|conj\.|pron\.|interj\.|num\.|art\.|phr\.|pl\.|aux\.|abbr\.|idiom\.|n\.|v\.))\s*[:：]?\s*(.+)$/i;
+  /^((?:n\.f\.|n\.m\.|vt\.|vi\.|adj\.|adv\.|prep\.|conj\.|pron\.|interj\.|int\.|num\.|art\.|phr\.|pl\.|aux\.|abbr\.|idiom\.|n\.|v\.))\s*[:：]?\s*(.+)$/i;
 const BRACKET_POS_REGEX = /^(?:\[([^\[\]\n]{1,12})\]|【([^【】\n]{1,12})】|\(([^()\n]{1,12})\)|（([^（）\n]{1,12})）)\s*(.+)$/;
 const ZH_POS_REGEX =
   /^(名词|动词|形容词|副词|代词|介词|连词|助词|叹词|感叹词|数词|量词|常用语|惯用语|习语|短语|缩略语|固定搭配)\s*[:：]\s*(.+)$/;

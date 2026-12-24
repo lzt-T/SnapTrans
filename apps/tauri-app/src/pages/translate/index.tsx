@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ConfirmDialog from '@/components/ui/confirm-dialog';
+import SpeakButton from '@/components/SpeakButton';
 import {
   Select,
   SelectContent,
@@ -32,7 +33,11 @@ import {
 import DictionaryResult from '@/pages/translate/components/DictionaryResult';
 import { STARTER_PHRASES } from '@/pages/translate/constants';
 import { useTranslate } from '@/pages/translate/useTranslate';
-import { formatRecentPreview, predictWordMode } from '@/pages/translate/utils';
+import {
+  formatRecentPreview,
+  parseDictionaryOutput,
+  predictWordMode,
+} from '@/pages/translate/utils';
 import type { HistoryRecord } from '@/types/translate';
 import { isMobilePlatform } from '@/utils/platform';
 
@@ -101,6 +106,9 @@ export default function TranslatePage({
     resolvedMode !== null
       ? resolvedMode === 'word'
       : mode === 'word' || (mode === 'auto' && predictWordMode(translatedSource));
+  // 词典结构化视图下拆读词头与例句，不在顶栏混读音标与词性标签
+  const isStructuredDict =
+    isWordMode && translatedText.trim().length > 0 && parseDictionaryOutput(translatedText) !== null;
   const showRecent = !isMobile && !sourceText && recentRecords.length > 0;
 
   /** 桌面端 Enter 直接翻译、Shift+Enter 换行（兼容 Ctrl/Cmd+Enter 并规避输入法选词误触） */
@@ -169,17 +177,27 @@ export default function TranslatePage({
             </div>
 
             {sourceText && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={handleClear}
-                aria-label={t('translate.clearSourceAria')}
-                className="text-[var(--color-ink-muted)]"
-              >
-                <X className="h-3.5 w-3.5" />
-                {t('common.clear')}
-              </Button>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {sourceText.trim() && (
+                  <SpeakButton
+                    id="translate:source"
+                    text={sourceText}
+                    langHint={sourceLang}
+                    label={t('tts.speakSource')}
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={handleClear}
+                  aria-label={t('translate.clearSourceAria')}
+                  className="text-[var(--color-ink-muted)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {t('common.clear')}
+                </Button>
+              </div>
             )}
           </div>
 
@@ -375,6 +393,15 @@ export default function TranslatePage({
                     </button>
                   )}
 
+                  {!isTranslating && !isStructuredDict && (
+                    <SpeakButton
+                      id="translate:result"
+                      text={translatedText}
+                      langHint={targetLang}
+                      label={t('tts.speakTranslation')}
+                    />
+                  )}
+
                   <Button
                     type="button"
                     variant="ghost"
@@ -434,6 +461,8 @@ export default function TranslatePage({
             ) : translatedText || isTranslating ? (
               <DictionaryResult
                 headword={translatedSource}
+                sourceLang={sourceLang}
+                targetLang={targetLang}
                 translatedText={translatedText}
                 isWordMode={isWordMode}
                 isTranslating={isTranslating}
