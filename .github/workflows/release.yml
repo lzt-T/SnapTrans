@@ -104,7 +104,8 @@ jobs:
             libdbus-1-dev \
             libpipewire-0.3-dev \
             libgbm-dev \
-            libclang-dev
+            libclang-dev \
+            libspeechd-dev
 
       - uses: pnpm/action-setup@v4
         with:
