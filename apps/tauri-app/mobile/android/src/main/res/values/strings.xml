@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="snaptrans_process_text_label">SnapTrans Translate</string>
+    <string name="snaptrans_tile_clipboard_label">Translate Clipboard</string>
+    <string name="snaptrans_tile_bubble_label">Translate Bubble</string>
+    <string name="snaptrans_clipboard_empty">No translatable text in clipboard</string>
+    <string name="snaptrans_overlay_permission_prompt">Please allow SnapTrans to display over other apps</string>
+    <string name="snaptrans_bubble_channel_name">Floating Translate Bubble</string>
+    <string name="snaptrans_bubble_notification_title">SnapTrans Bubble is active</string>
+    <string name="snaptrans_bubble_notification_text">Copy text anywhere, then tap the bubble to translate</string>
+    <string name="snaptrans_bubble_notification_stop">Close Bubble</string>
+    <string name="snaptrans_bubble_start_failed">Unable to start floating bubble</string>
+    <string name="snaptrans_bubble_open_popup_failed">Unable to open translation popup</string>
+    <string name="snaptrans_bubble_content_desc">Tap to translate clipboard</string>
 </resources>

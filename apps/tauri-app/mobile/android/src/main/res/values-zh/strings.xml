@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="snaptrans_process_text_label">SnapTrans 翻译</string>
+    <string name="snaptrans_tile_clipboard_label">译剪贴板</string>
+    <string name="snaptrans_tile_bubble_label">翻译悬浮球</string>
+    <string name="snaptrans_clipboard_empty">剪贴板暂无可翻译的文字</string>
+    <string name="snaptrans_overlay_permission_prompt">请授予 SnapTrans「显示在其他应用上层」权限</string>
+    <string name="snaptrans_bubble_channel_name">跨应用翻译悬浮球</string>
+    <string name="snaptrans_bubble_notification_title">SnapTrans 翻译悬浮球运行中</string>
+    <string name="snaptrans_bubble_notification_text">复制文字后轻点悬浮球即可秒译</string>
+    <string name="snaptrans_bubble_notification_stop">关闭悬浮球</string>
+    <string name="snaptrans_bubble_start_failed">无法启动翻译悬浮球</string>
+    <string name="snaptrans_bubble_open_popup_failed">无法打开翻译浮窗</string>
+    <string name="snaptrans_bubble_content_desc">点击翻译剪贴板内容</string>
 </resources>

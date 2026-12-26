@@ -11,6 +11,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -35,6 +36,11 @@ class MainActivity : TauriActivity() {
     private var ttsReady: Boolean = false
     private var pendingSpeech: Triple<String, String, String>? = null
 
+    /** 监听悬浮球服务运行状态变化并实时回传 WebView */
+    private val bubbleStateListener: (Boolean) -> Unit = { running ->
+        notifyBubbleState(running = running)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -51,6 +57,12 @@ class MainActivity : TauriActivity() {
             windowInsets
         }
         ViewCompat.requestApplyInsets(contentView)
+        FloatingBubbleService.addStateListener(bubbleStateListener)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notifyBubbleState()
     }
 
     override fun onWebViewCreate(webView: WebView) {
@@ -60,6 +72,7 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onDestroy() {
+        FloatingBubbleService.removeStateListener(bubbleStateListener)
         try {
             textToSpeech?.stop()
             textToSpeech?.shutdown()
@@ -71,6 +84,24 @@ class MainActivity : TauriActivity() {
         pendingSpeech = null
         webViewRef = null
         super.onDestroy()
+    }
+
+    /** 向 WebView 派发悬浮球权限与运行状态变更事件 */
+    private fun notifyBubbleState(
+        hasPermission: Boolean = FloatingBubbleService.hasOverlayPermission(this),
+        running: Boolean = FloatingBubbleService.isRunning,
+    ) {
+        runOnUiThread {
+            val view = webViewRef ?: return@runOnUiThread
+            val payload = JSONObject()
+                .put("hasPermission", hasPermission)
+                .put("running", running)
+                .toString()
+            view.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('snaptrans-android-bubble-state',{detail:$payload}))",
+                null,
+            )
+        }
     }
 
     /** 向 WebView 派发原生系统 TTS 结束事件以复位朗读按钮状态 */
@@ -253,6 +284,72 @@ class MainActivity : TauriActivity() {
                     // 忽略停止异常
                 }
             }
+        }
+
+        /** 标识当前原生壳支持跨应用翻译悬浮球能力 */
+        @JavascriptInterface
+        fun isFloatingBubbleSupported(): Boolean = true
+
+        /** 检查是否已授予「显示在其他应用上层」悬浮窗权限 */
+        @JavascriptInterface
+        fun hasOverlayPermission(): Boolean {
+            return FloatingBubbleService.hasOverlayPermission(this@MainActivity)
+        }
+
+        /** 跳转系统「显示在其他应用上层」授权设置页 */
+        @JavascriptInterface
+        fun openOverlayPermissionSettings() {
+            runOnUiThread {
+                try {
+                    startActivity(FloatingBubbleService.createOverlayPermissionIntent(this@MainActivity))
+                } catch (_: Throwable) {
+                    // 忽略定制 ROM 不支持跳转的异常
+                }
+            }
+        }
+
+        /** 查询当前悬浮球前台服务是否正在运行 */
+        @JavascriptInterface
+        fun isFloatingBubbleRunning(): Boolean = FloatingBubbleService.isRunning
+
+        /** 启停跨应用翻译悬浮球，返回实际运行态（未授权时自动引导跳转设置页） */
+        @JavascriptInterface
+        fun setFloatingBubbleEnabled(enabled: Boolean): Boolean {
+            if (!enabled) {
+                FloatingBubbleService.stop(this@MainActivity)
+                notifyBubbleState(running = false)
+                return false
+            }
+
+            if (!FloatingBubbleService.hasOverlayPermission(this@MainActivity)) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this@MainActivity,
+                        getString(R.string.snaptrans_overlay_permission_prompt),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    try {
+                        startActivity(FloatingBubbleService.createOverlayPermissionIntent(this@MainActivity))
+                    } catch (_: Throwable) {
+                        // 忽略跳转异常
+                    }
+                }
+                notifyBubbleState(hasPermission = false, running = false)
+                return false
+            }
+
+            val started = FloatingBubbleService.start(this@MainActivity)
+            if (!started) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this@MainActivity,
+                        getString(R.string.snaptrans_bubble_start_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            notifyBubbleState(hasPermission = true, running = started)
+            return started
         }
     }
 }

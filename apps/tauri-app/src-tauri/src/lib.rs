@@ -18,14 +18,15 @@ use std::time::Duration;
 
 use snaptrans_core::i18n::messages as core_messages;
 use snaptrans_core::{
-    join_blocks_text, resolve_translate_mode, AppLocale, AppSettings, GeminiLiveTranslator,
-    GeminiScreenshotTranslator, GeminiTranslator, HistoryRecord, ScreenshotTranslateRequest,
-    ScreenshotTranslateResult, ScreenshotTranslator, Storage, TranslateMode, TranslateRequest,
-    TranslateStreamEvent, VoiceSessionHandle, VoiceTranslateConfig, VoiceTranslateEvent,
-    DEFAULT_LIVE_TRANSLATE_MODEL,
+    join_blocks_text, resolve_translate_mode, AppLocale, AppSettings, CoreError,
+    GeminiLiveTranslator, GeminiScreenshotTranslator, GeminiTranslator, HistoryRecord,
+    ScreenshotTranslateRequest, ScreenshotTranslateResult, ScreenshotTranslator, Storage,
+    TranslateMode, TranslateRequest, TranslateStreamEvent, VoiceSessionHandle,
+    VoiceTranslateConfig, VoiceTranslateEvent, DEFAULT_LIVE_TRANSLATE_MODEL,
 };
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tokio::task::AbortHandle;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use capture::{CropRatio, PendingCapture};
@@ -48,6 +49,7 @@ pub struct AppState {
     pub storage: Storage,
     pub http_client: reqwest::Client,
     pub is_quitting: AtomicBool,
+    pub active_translate_abort: tokio::sync::Mutex<Option<AbortHandle>>,
     pub active_voice: tokio::sync::Mutex<Option<VoiceSessionHandle>>,
     pub tts: tts::TtsManager,
     pub updater: updater::UpdaterManager,
@@ -57,6 +59,46 @@ pub struct AppState {
     pub pending_capture: Mutex<Option<PendingCapture>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub pin_manager: pin::PinManager,
+}
+
+impl AppState {
+    /// 主动取消当前正在进行的流式翻译任务
+    pub async fn cancel_active_translate(&self) {
+        let mut guard = self.active_translate_abort.lock().await;
+        if let Some(handle) = guard.take() {
+            handle.abort();
+        }
+    }
+
+    /// 非阻塞取消当前流式翻译任务（供退出清理或窗口销毁事件使用）
+    pub fn cancel_active_translate_nonblocking(&self) {
+        if let Ok(mut guard) = self.active_translate_abort.try_lock() {
+            if let Some(handle) = guard.take() {
+                handle.abort();
+            }
+        }
+    }
+
+    /// 替换并记录新的在途流式翻译任务句柄，同时中止上一条未完成的请求
+    async fn replace_translate_abort(&self, handle: AbortHandle) {
+        let mut guard = self.active_translate_abort.lock().await;
+        if let Some(prev) = guard.take() {
+            prev.abort();
+        }
+        *guard = Some(handle);
+    }
+
+    /// 仅当当前句柄仍与 `id` 匹配时移除并返回 `true`，防止被取消或被替换的旧任务写入历史或推送错误
+    async fn take_translate_abort_if_same(&self, id: tokio::task::Id) -> bool {
+        let mut guard = self.active_translate_abort.lock().await;
+        if let Some(current) = guard.as_ref() {
+            if current.id() == id {
+                guard.take();
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// 从 `AppState` 读取当前生效的界面语言
@@ -82,6 +124,7 @@ pub fn prepare_for_quit(app: &AppHandle) {
 
     if let Some(state) = app.try_state::<AppState>() {
         state.is_quitting.store(true, Ordering::SeqCst);
+        state.cancel_active_translate_nonblocking();
         if let Ok(mut guard) = state.active_voice.try_lock() {
             if let Some(handle) = guard.take() {
                 handle.stop_nonblocking();
@@ -124,25 +167,55 @@ async fn translate_stream(
     }
 
     let resolved_mode = resolve_translate_mode(&trimmed_text, request.mode);
+    state.cancel_active_translate().await;
     let _ = on_event.send(TranslateStreamEvent::Started { resolved_mode });
 
-    let translator = GeminiTranslator::new(state.http_client.clone());
+    let http_client = state.http_client.clone();
+    let channel = on_event.clone();
     let model = settings.gemini_model.clone();
+    let task_api_key = api_key.clone();
+    let task_model = model.clone();
+    let task_text = trimmed_text.clone();
+    let task_source_lang = request.source_lang.clone();
+    let task_target_lang = request.target_lang.clone();
 
-    let result = translator
-        .translate_stream(
-            &api_key,
-            &model,
-            &trimmed_text,
-            &request.source_lang,
-            &request.target_lang,
-            resolved_mode,
-            locale,
-            |delta| {
-                let _ = on_event.send(TranslateStreamEvent::Delta { text: delta });
-            },
-        )
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<Result<String, CoreError>>();
+    let join_handle = tokio::spawn(async move {
+        let translator = GeminiTranslator::new(http_client);
+        let res = translator
+            .translate_stream(
+                &task_api_key,
+                &task_model,
+                &task_text,
+                &task_source_lang,
+                &task_target_lang,
+                resolved_mode,
+                locale,
+                |delta| {
+                    let _ = channel.send(TranslateStreamEvent::Delta { text: delta });
+                },
+            )
+            .await;
+        let _ = done_tx.send(res);
+    });
+
+    let task_id = join_handle.id();
+    state
+        .replace_translate_abort(join_handle.abort_handle())
         .await;
+
+    let result = match done_rx.await {
+        Ok(res) => res,
+        // 被取消或被新翻译请求替代时直接正常返回，不写历史也不推送错误
+        Err(_) => {
+            let _ = state.take_translate_abort_if_same(task_id).await;
+            return Ok(());
+        }
+    };
+
+    if !state.take_translate_abort_if_same(task_id).await {
+        return Ok(());
+    }
 
     match result {
         Ok(full_text) => {
@@ -173,6 +246,13 @@ async fn translate_stream(
             Err(message)
         }
     }
+}
+
+/// 主动取消当前正在进行的流式词句翻译任务
+#[tauri::command]
+async fn cancel_translate(state: State<'_, AppState>) -> Result<(), String> {
+    state.cancel_active_translate().await;
+    Ok(())
 }
 
 /// 读取当前应用设置
@@ -816,6 +896,7 @@ pub fn run() {
                 storage,
                 http_client,
                 is_quitting: AtomicBool::new(false),
+                active_translate_abort: tokio::sync::Mutex::new(None),
                 active_voice: tokio::sync::Mutex::new(None),
                 tts: tts::TtsManager::new(),
                 updater: updater::UpdaterManager::new(current_version),
@@ -852,6 +933,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             translate_stream,
+            cancel_translate,
             get_settings,
             save_settings,
             open_main_window,
@@ -898,6 +980,7 @@ pub fn run() {
                 ..
             } if label == "main" => {
                 if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.cancel_active_translate_nonblocking();
                     state.tts.stop_all_nonblocking();
                 }
             }
@@ -920,4 +1003,80 @@ pub fn run() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app_state() -> AppState {
+        AppState {
+            storage: Storage::open_in_memory().expect("open in-memory storage"),
+            http_client: reqwest::Client::new(),
+            is_quitting: AtomicBool::new(false),
+            active_translate_abort: tokio::sync::Mutex::new(None),
+            active_voice: tokio::sync::Mutex::new(None),
+            tts: tts::TtsManager::new(),
+            updater: updater::UpdaterManager::new("0.0.0".to_string()),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            tray_menu_items: Mutex::new(None),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            pending_capture: Mutex::new(None),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            pin_manager: pin::PinManager::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn replace_translate_abort_aborts_previous_task() {
+        let state = test_app_state();
+        let (done_tx1, done_rx1) = tokio::sync::oneshot::channel::<()>();
+        let task1 = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let _ = done_tx1.send(());
+        });
+        let id1 = task1.id();
+        state.replace_translate_abort(task1.abort_handle()).await;
+
+        let task2 = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        let id2 = task2.id();
+        state.replace_translate_abort(task2.abort_handle()).await;
+
+        assert!(done_rx1.await.is_err());
+        assert!(!state.take_translate_abort_if_same(id1).await);
+        assert!(state.take_translate_abort_if_same(id2).await);
+        assert!(!state.take_translate_abort_if_same(id2).await);
+
+        task2.abort();
+    }
+
+    #[tokio::test]
+    async fn cancel_active_translate_aborts_and_prevents_commit() {
+        let state = test_app_state();
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        let id = task.id();
+        state.replace_translate_abort(task.abort_handle()).await;
+
+        state.cancel_active_translate().await;
+
+        let join_err = task.await.expect_err("task should be cancelled");
+        assert!(join_err.is_cancelled());
+        assert!(!state.take_translate_abort_if_same(id).await);
+    }
+
+    #[tokio::test]
+    async fn take_translate_abort_if_same_matches_once() {
+        let state = test_app_state();
+        let task = tokio::spawn(async move {});
+        let id = task.id();
+        state.replace_translate_abort(task.abort_handle()).await;
+        let _ = task.await;
+
+        assert!(state.take_translate_abort_if_same(id).await);
+        assert!(!state.take_translate_abort_if_same(id).await);
+    }
 }

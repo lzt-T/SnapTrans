@@ -22,6 +22,11 @@ export async function streamTranslate(
   });
 }
 
+/** 取消当前正在进行的流式翻译 */
+export function cancelTranslate(): Promise<void> {
+  return invoke('cancel_translate');
+}
+
 /** 读取本地应用设置 */
 export function getSettings(): Promise<AppSettings> {
   return invoke<AppSettings>('get_settings');

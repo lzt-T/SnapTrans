@@ -100,7 +100,95 @@ if (Test-Path $GenAndroidMain) {
         Write-Host "[SnapTrans] 已同步 Android 应用图标资源至 res/" -ForegroundColor Green
     }
 
-    Write-Host "[SnapTrans] 已同步至 gen/android。请确认已将 AndroidManifest.process-text.snippet.xml 合并进 AndroidManifest.xml。" -ForegroundColor Green
+    # 同步磁贴与悬浮球矢量图标
+    $DrawableSrc = Join-Path $RepoRoot "apps\tauri-app\mobile\android\src\main\res\drawable"
+    if (Test-Path $DrawableSrc) {
+        $DrawableDest = Join-Path $GenAndroidRes "drawable"
+        New-Item -ItemType Directory -Force -Path $DrawableDest | Out-Null
+        Copy-Item -Recurse -Force (Join-Path $DrawableSrc "*") $DrawableDest
+        Write-Host "[SnapTrans] 已同步磁贴与悬浮球矢量图标至 res/drawable/" -ForegroundColor Green
+    }
+
+    # 幂等合并 AndroidManifest.xml 组件（activity / service）与权限声明
+    $ManifestPath = Join-Path $GenAndroidMain "AndroidManifest.xml"
+    $SnippetPath = Join-Path $RepoRoot "apps\tauri-app\mobile\android\AndroidManifest.process-text.snippet.xml"
+    if ((Test-Path $ManifestPath) -and (Test-Path $SnippetPath)) {
+        $Manifest = Get-Content -Path $ManifestPath -Raw -Encoding UTF8
+        $SnippetRaw = Get-Content -Path $SnippetPath -Raw -Encoding UTF8
+        $SnippetClean = [regex]::Replace($SnippetRaw, "<!--[\s\S]*?-->", "").Trim()
+
+        $ComponentMatches = [regex]::Matches($SnippetClean, "<(activity|service)\b[^>]*>[\s\S]*?</\1>")
+        $MissingBlocks = @()
+        $AddedNames = @()
+        foreach ($m in $ComponentMatches) {
+            $Block = $m.Value.Trim()
+            $NameMatch = [regex]::Match($Block, 'android:name="([^"]+)"')
+            if (-not $NameMatch.Success) { continue }
+            $CompName = $NameMatch.Groups[1].Value
+            if (-not $Manifest.Contains("android:name=`"$CompName`"")) {
+                $Indented = ($Block -split "`r?`n" | ForEach-Object {
+                    if ($_.Trim()) { "        $_" } else { "" }
+                }) -join "`n"
+                $MissingBlocks += $Indented
+                $AddedNames += $CompName
+            }
+        }
+        if ($MissingBlocks.Count -gt 0) {
+            $ClosingIdx = $Manifest.LastIndexOf("</application>")
+            if ($ClosingIdx -eq -1) {
+                throw "未在 $ManifestPath 中找到 </application>"
+            }
+            $InsertComponents = ($MissingBlocks -join "`n`n") + "`n    "
+            $Manifest = $Manifest.Substring(0, $ClosingIdx) + $InsertComponents + $Manifest.Substring($ClosingIdx)
+            Write-Host "[SnapTrans] 已向 AndroidManifest.xml 合并组件：$($AddedNames -join ', ')" -ForegroundColor Green
+        } else {
+            Write-Host "[SnapTrans] AndroidManifest.xml 已包含全部原生组件，跳过合并" -ForegroundColor DarkGray
+        }
+
+        $PermissionEntries = @(
+            @{ Marker = 'android.permission.RECORD_AUDIO'; Xml = '    <uses-permission android:name="android.permission.RECORD_AUDIO" />' },
+            @{ Marker = 'android.permission.MODIFY_AUDIO_SETTINGS'; Xml = '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />' },
+            @{ Marker = 'android.hardware.microphone'; Xml = '    <uses-feature android:name="android.hardware.microphone" android:required="false" />' },
+            @{ Marker = 'android.permission.SYSTEM_ALERT_WINDOW'; Xml = '    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />' },
+            @{ Marker = 'android.permission.FOREGROUND_SERVICE"'; Xml = '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />' },
+            @{ Marker = 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE'; Xml = '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />' },
+            @{ Marker = 'android.permission.POST_NOTIFICATIONS'; Xml = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' }
+        )
+        $MissingPerms = @($PermissionEntries | Where-Object { -not $Manifest.Contains($_.Marker) })
+        if ($MissingPerms.Count -gt 0) {
+            $AppTagMatch = [regex]::Match($Manifest, "(?m)^[ \t]*<application\b")
+            if (-not $AppTagMatch.Success) {
+                throw "未在 $ManifestPath 中找到 <application 标签"
+            }
+            $PermBlock = (($MissingPerms | ForEach-Object { $_.Xml }) -join "`n") + "`n`n"
+            $Manifest = $Manifest.Substring(0, $AppTagMatch.Index) + $PermBlock + $Manifest.Substring($AppTagMatch.Index)
+            Write-Host "[SnapTrans] 已向 AndroidManifest.xml 注入 $($MissingPerms.Count) 项权限/特性声明" -ForegroundColor Green
+        } else {
+            Write-Host "[SnapTrans] AndroidManifest.xml 已包含全部权限与特性声明，跳过注入" -ForegroundColor DarkGray
+        }
+
+        if (-not $Manifest.Contains("android.intent.action.TTS_SERVICE")) {
+            $TtsIntent = "        <intent>`n            <action android:name=`"android.intent.action.TTS_SERVICE`" />`n        </intent>"
+            $QueriesCloseIdx = $Manifest.LastIndexOf("</queries>")
+            if ($QueriesCloseIdx -ne -1) {
+                $Manifest = $Manifest.Substring(0, $QueriesCloseIdx) + $TtsIntent + "`n    " + $Manifest.Substring($QueriesCloseIdx)
+            } else {
+                $AppTagMatch2 = [regex]::Match($Manifest, "(?m)^[ \t]*<application\b")
+                if (-not $AppTagMatch2.Success) {
+                    throw "未在 $ManifestPath 中找到 <application 标签"
+                }
+                $QueriesBlock = "    <queries>`n" + $TtsIntent + "`n    </queries>`n`n"
+                $Manifest = $Manifest.Substring(0, $AppTagMatch2.Index) + $QueriesBlock + $Manifest.Substring($AppTagMatch2.Index)
+            }
+            Write-Host "[SnapTrans] 已向 AndroidManifest.xml 注入 TTS_SERVICE <queries> 声明" -ForegroundColor Green
+        } else {
+            Write-Host "[SnapTrans] AndroidManifest.xml 已包含 TTS_SERVICE <queries> 声明，跳过注入" -ForegroundColor DarkGray
+        }
+
+        [System.IO.File]::WriteAllText($ManifestPath, $Manifest, (New-Object System.Text.UTF8Encoding($false)))
+    }
+
+    Write-Host "[SnapTrans] 已同步至 gen/android。" -ForegroundColor Green
 } else {
     Write-Host "[SnapTrans] 提示：尚未检测到 gen/android，请先执行 'cd apps/tauri-app && pnpm tauri android init' 后重跑本脚本。" -ForegroundColor Yellow
 }

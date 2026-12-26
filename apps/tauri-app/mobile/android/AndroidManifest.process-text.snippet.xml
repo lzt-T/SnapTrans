@@ -1,4 +1,4 @@
-<!-- 将以下 Activity 片段合并至 gen/android/app/src/main/AndroidManifest.xml 的 <application> 内 -->
+<!-- 将以下组件片段按 android:name 逐项幂等合并至 gen/android/app/src/main/AndroidManifest.xml 的 <application> 内 -->
 <activity
     android:name=".ProcessTextActivity"
     android:label="@string/snaptrans_process_text_label"
@@ -17,4 +17,46 @@
         <category android:name="android.intent.category.DEFAULT" />
         <data android:mimeType="text/plain" />
     </intent-filter>
+</activity>
+
+<service
+    android:name=".ClipboardTranslateTileService"
+    android:label="@string/snaptrans_tile_clipboard_label"
+    android:icon="@drawable/ic_tile_translate"
+    android:exported="true"
+    android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+    <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+    </intent-filter>
+</service>
+
+<service
+    android:name=".FloatingBubbleTileService"
+    android:label="@string/snaptrans_tile_bubble_label"
+    android:icon="@drawable/ic_tile_bubble"
+    android:exported="true"
+    android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+    <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+    </intent-filter>
+</service>
+
+<service
+    android:name=".FloatingBubbleService"
+    android:exported="false"
+    android:foregroundServiceType="specialUse">
+    <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="User-triggered floating clipboard translate bubble" />
+</service>
+
+<activity
+    android:name=".ClipboardPopupActivity"
+    android:theme="@style/Theme.SnapTrans.ClipboardPopup"
+    android:exported="false"
+    android:taskAffinity="com.snaptrans.app.clipboard_popup"
+    android:launchMode="singleInstance"
+    android:excludeFromRecents="true"
+    android:noHistory="true"
+    android:windowSoftInputMode="adjustResize">
 </activity>

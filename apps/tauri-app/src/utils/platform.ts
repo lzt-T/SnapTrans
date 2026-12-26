@@ -5,6 +5,17 @@ interface SnapTransAndroidBridge {
   shareText?: (title: string, content: string) => void;
   speakSystemText?: (text: string, lang: string, sessionId: string) => void;
   stopSystemSpeech?: () => void;
+  isFloatingBubbleSupported?: () => boolean;
+  hasOverlayPermission?: () => boolean;
+  openOverlayPermissionSettings?: () => void;
+  isFloatingBubbleRunning?: () => boolean;
+  setFloatingBubbleEnabled?: (enabled: boolean) => boolean;
+}
+
+/** Android 跨应用翻译悬浮球运行与权限状态 */
+export interface AndroidFloatingBubbleState {
+  hasPermission: boolean;
+  running: boolean;
 }
 
 declare global {
@@ -28,6 +39,12 @@ export function isIosPlatform(): boolean {
   const ua = navigator.userAgent || '';
   if (/iPhone|iPad|iPod/i.test(ua)) return true;
   return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+}
+
+/** 判断当前是否运行在 Android 平台 */
+export function isAndroidPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android/i.test(navigator.userAgent || '');
 }
 
 /** 判断当前桌面环境是否为 macOS，用于展示对应的快捷键文案 */
@@ -99,4 +116,77 @@ export function stopAndroidSystemSpeech(): void {
   } catch {
     // 忽略旧壳异常
   }
+}
+
+/** 判断当前环境是否具备 Android 原生悬浮球桥接能力 */
+export function hasAndroidFloatingBubble(): boolean {
+  if (typeof window === 'undefined' || !isAndroidPlatform()) return false;
+  const bridge = window.SnapTransAndroid;
+  if (!bridge) return false;
+  try {
+    if (typeof bridge.isFloatingBubbleSupported === 'function') {
+      return Boolean(bridge.isFloatingBubbleSupported());
+    }
+  } catch {
+    return false;
+  }
+  return typeof bridge.setFloatingBubbleEnabled === 'function';
+}
+
+/** 读取 Android 悬浮球权限与运行状态（非 Android 环境安全返回 false） */
+export function getAndroidFloatingBubbleState(): AndroidFloatingBubbleState {
+  if (!hasAndroidFloatingBubble()) {
+    return { hasPermission: false, running: false };
+  }
+  const bridge = window.SnapTransAndroid;
+  try {
+    return {
+      hasPermission: Boolean(bridge?.hasOverlayPermission?.()),
+      running: Boolean(bridge?.isFloatingBubbleRunning?.()),
+    };
+  } catch {
+    return { hasPermission: false, running: false };
+  }
+}
+
+/** 启停 Android 跨应用翻译悬浮球，返回实际运行态 */
+export function setAndroidFloatingBubbleEnabled(enabled: boolean): boolean {
+  if (!hasAndroidFloatingBubble()) return false;
+  try {
+    return Boolean(window.SnapTransAndroid?.setFloatingBubbleEnabled?.(enabled));
+  } catch {
+    return false;
+  }
+}
+
+/** 跳转 Android 系统「显示在其他应用上层」授权设置页 */
+export function openAndroidOverlayPermissionSettings(): void {
+  if (!hasAndroidFloatingBubble()) return;
+  try {
+    window.SnapTransAndroid?.openOverlayPermissionSettings?.();
+  } catch {
+    // 忽略异常
+  }
+}
+
+/** 订阅 Android 原生派发的悬浮球权限与运行状态变更事件 */
+export function subscribeAndroidFloatingBubbleState(
+  listener: (state: AndroidFloatingBubbleState) => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<Partial<AndroidFloatingBubbleState>>).detail;
+    if (!detail || typeof detail !== 'object') {
+      listener(getAndroidFloatingBubbleState());
+      return;
+    }
+    listener({
+      hasPermission: Boolean(detail.hasPermission),
+      running: Boolean(detail.running),
+    });
+  };
+  window.addEventListener('snaptrans-android-bubble-state', handler);
+  return () => {
+    window.removeEventListener('snaptrans-android-bubble-state', handler);
+  };
 }

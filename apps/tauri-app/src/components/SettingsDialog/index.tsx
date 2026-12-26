@@ -31,7 +31,16 @@ import {
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import type { AppLanguage, AppSettings, TtsEngine, TtsVoiceId } from '@/types/translate';
-import { isIosPlatform, isMobilePlatform } from '@/utils/platform';
+import {
+  getAndroidFloatingBubbleState,
+  hasAndroidFloatingBubble,
+  isIosPlatform,
+  isMobilePlatform,
+  openAndroidOverlayPermissionSettings,
+  setAndroidFloatingBubbleEnabled,
+  subscribeAndroidFloatingBubbleState,
+} from '@/utils/platform';
+import type { AndroidFloatingBubbleState } from '@/utils/platform';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -75,6 +84,10 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const [isSaving, setIsSaving] = useState(false);
   const isMobile = isMobilePlatform();
   const isIos = isIosPlatform();
+  const supportsFloatingBubble = hasAndroidFloatingBubble();
+  const [bubbleState, setBubbleState] = useState<AndroidFloatingBubbleState>(() =>
+    getAndroidFloatingBubbleState(),
+  );
 
   const geminiModels = getGeminiModels();
   const targetLanguages = getTargetLanguages();
@@ -149,13 +162,40 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       }
     };
 
-  /** 弹窗打开时同步最新已保存设置 */
+  /** 弹窗打开时同步最新已保存设置与 Android 悬浮球实时状态 */
   useEffect(() => {
-    if (open) {
-      setDraft(settings);
-      setShowKey(false);
+    if (!open) return;
+    setDraft(settings);
+    setShowKey(false);
+    if (!supportsFloatingBubble) return;
+    setBubbleState(getAndroidFloatingBubbleState());
+    return subscribeAndroidFloatingBubbleState((next) => {
+      setBubbleState(next);
+    });
+  }, [open, settings, supportsFloatingBubble]);
+
+  const handleToggleFloatingBubble = (checked: boolean) => {
+    if (!checked) {
+      setAndroidFloatingBubbleEnabled(false);
+      setBubbleState((prev) => ({ ...prev, running: false }));
+      toast.success(t('settings.floatingBubbleDisabledToast'));
+      return;
     }
-  }, [open, settings]);
+
+    const latest = getAndroidFloatingBubbleState();
+    if (!latest.hasPermission) {
+      setBubbleState(latest);
+      toast.info(t('settings.floatingBubblePermissionToast'));
+      openAndroidOverlayPermissionSettings();
+      return;
+    }
+
+    const running = setAndroidFloatingBubbleEnabled(true);
+    setBubbleState({ hasPermission: true, running });
+    if (running) {
+      toast.success(t('settings.floatingBubbleEnabledToast'));
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -434,6 +474,46 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               })}
             </div>
           </div>
+
+          {/* 跨应用翻译悬浮球（仅 Android 支持，即时生效不写入 app_settings） */}
+          {supportsFloatingBubble && (
+            <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col">
+                  <label
+                    htmlFor="android-floating-bubble"
+                    className="cursor-pointer text-xs font-medium text-[var(--color-ink)]"
+                  >
+                    {t('settings.floatingBubbleTitle')}
+                  </label>
+                  <span className="mt-1 text-[11px] leading-relaxed text-[var(--color-ink-muted)]">
+                    {t('settings.floatingBubbleDescription')}
+                  </span>
+                </div>
+                <Switch
+                  id="android-floating-bubble"
+                  checked={bubbleState.running}
+                  onCheckedChange={handleToggleFloatingBubble}
+                />
+              </div>
+
+              {!bubbleState.hasPermission && (
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2.5">
+                  <span className="text-[11px] text-[var(--color-star)]">
+                    {t('settings.floatingBubblePermissionHint')}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openAndroidOverlayPermissionSettings()}
+                  >
+                    {t('settings.floatingBubbleGrantPermission')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 软件更新（iOS 遵循 App Store 分发，不展示应用内自更新） */}
           {!isIos && (

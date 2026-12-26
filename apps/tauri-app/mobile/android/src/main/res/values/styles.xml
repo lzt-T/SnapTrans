@@ -11,4 +11,9 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+
+    <!-- 快捷磁贴与悬浮球剪贴板浮窗专用主题：独立任务栈无切换动画，原地叠加在原应用之上 -->
+    <style name="Theme.SnapTrans.ClipboardPopup" parent="Theme.SnapTrans.FloatingPopup">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

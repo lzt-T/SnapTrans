@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftRight,
@@ -7,10 +7,10 @@ import {
   Copy,
   History,
   KeyRound,
-  Loader2,
   RotateCcw,
   ScanText,
   Send,
+  Square,
   Star,
   X,
 } from 'lucide-react';
@@ -80,6 +80,7 @@ export default function TranslatePage({
     canTranslate,
     canSwapLang,
     handleTranslate,
+    handleCancel,
     handlePasteAndTranslate,
     handleClear,
     handleSelectRecent,
@@ -110,6 +111,20 @@ export default function TranslatePage({
   const isStructuredDict =
     isWordMode && translatedText.trim().length > 0 && parseDictionaryOutput(translatedText) !== null;
   const showRecent = !isMobile && !sourceText && recentRecords.length > 0;
+
+  /** 桌面端翻译中按 Esc 快速取消，避免拦截弹窗或输入法组合态 */
+  useEffect(() => {
+    if (isMobile || !isVisible || !isTranslating || confirmClearOpen) return;
+    const handleGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.isComposing || event.keyCode === 229) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      event.preventDefault();
+      handleCancel();
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [isMobile, isVisible, isTranslating, confirmClearOpen, handleCancel]);
 
   /** 桌面端 Enter 直接翻译、Shift+Enter 换行（兼容 Ctrl/Cmd+Enter 并规避输入法选词误触） */
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -305,28 +320,29 @@ export default function TranslatePage({
               {!isMobile ? ` · ${t('translate.shortcutHint')}` : ''}
             </span>
 
-            <Button
-              type="button"
-              onClick={() => void handleTranslate()}
-              disabled={!canTranslate}
-              className={`focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)] ${
-                isTranslating
-                  ? 'disabled:border-transparent disabled:bg-[var(--color-accent)]/85 disabled:text-[var(--color-accent-foreground)] disabled:hover:bg-[var(--color-accent)]/85'
-                  : ''
-              }`}
-            >
-              {isTranslating ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {t('translate.translating')}
-                </>
-              ) : (
-                <>
-                  <Send className="h-3.5 w-3.5" />
-                  {t('translate.translateAction')}
-                </>
-              )}
-            </Button>
+            {isTranslating ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCancel}
+                aria-label={t('translate.cancelAction')}
+                title={!isMobile ? t('translate.cancelActionTitle') : t('translate.cancelAction')}
+                className="focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)]"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                {t('translate.cancelAction')}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={() => void handleTranslate()}
+                disabled={!canTranslate}
+                className="focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)]"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {t('translate.translateAction')}
+              </Button>
+            )}
           </div>
         </section>
 

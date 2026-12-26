@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -21,9 +22,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -66,6 +68,7 @@ private data class PopupStrings(
     val speechFailed: (String) -> String,
     val ttsSystemUnavailable: String,
     val ttsMissingKey: String,
+    val clipboardEmpty: String,
     val openSettings: String,
     val languages: List<Pair<String, String>>,
 ) {
@@ -97,6 +100,7 @@ private data class PopupStrings(
             speechFailed = { "朗读失败：$it" },
             ttsSystemUnavailable = "系统语音不可用，请检查语音设置或切换为 AI 语音",
             ttsMissingKey = "请先在 SnapTrans 主应用填写 Gemini 访问密钥后再使用 AI 语音",
+            clipboardEmpty = "剪贴板暂无可翻译的文字",
             openSettings = "打开 SnapTrans 设置",
             languages = listOf(
                 "zh-CN" to "简体中文",
@@ -136,6 +140,7 @@ private data class PopupStrings(
             speechFailed = { "Speech failed: $it" },
             ttsSystemUnavailable = "System voice is unavailable. Check speech settings or switch to AI voice",
             ttsMissingKey = "Please enter your Gemini API key in SnapTrans before using AI voice",
+            clipboardEmpty = "No translatable text in clipboard",
             openSettings = "Open SnapTrans Settings",
             languages = listOf(
                 "zh-CN" to "Chinese (Simplified)",
@@ -167,7 +172,25 @@ private data class PopupStrings(
  * 特点：纯原生轻量 View 实现，不拉起 WebView，毫秒级弹出且极低内存占用；
  * 通过 UniFFI 直调 Rust 核心（libsnaptrans_ffi.so），与主 App 共享 dataDir/snaptrans.db。
  */
-class ProcessTextActivity : Activity() {
+open class ProcessTextActivity : Activity() {
+
+    companion object {
+        const val ACTION_TRANSLATE_CLIPBOARD = "com.snaptrans.app.ACTION_TRANSLATE_CLIPBOARD"
+        const val EXTRA_FROM_CLIPBOARD = "com.snaptrans.app.EXTRA_FROM_CLIPBOARD"
+
+        /** 构造独立任务栈的内部剪贴板翻译启动 Intent（避免把主 App 任务栈拉回前台） */
+        fun createClipboardTranslateIntent(context: Context): Intent {
+            return Intent(context, ClipboardPopupActivity::class.java).apply {
+                action = ACTION_TRANSLATE_CLIPBOARD
+                putExtra(EXTRA_FROM_CLIPBOARD, true)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                )
+            }
+        }
+    }
 
     private val executor = Executors.newSingleThreadExecutor()
     private var client: SnapTransClient? = null
@@ -175,13 +198,18 @@ class ProcessTextActivity : Activity() {
     private var currentHistoryId: Long? = null
     private var isFavorite: Boolean = false
     private var translatedBuffer = StringBuilder()
+    private var lastTranslatedText: String = ""
 
     private lateinit var resultView: TextView
+    private lateinit var dictContainer: LinearLayout
+    private lateinit var loadingRow: LinearLayout
+    private lateinit var loadingSpinner: ProgressBar
+    private lateinit var loadingTextView: TextView
     private lateinit var statusBadge: TextView
-    private lateinit var speakBtn: Button
-    private lateinit var favoriteBtn: Button
-    private lateinit var copyBtn: Button
-    private lateinit var openAppBtn: Button
+    private lateinit var speakBtn: TextView
+    private lateinit var favoriteBtn: TextView
+    private lateinit var copyBtn: TextView
+    private lateinit var openAppBtn: TextView
     private lateinit var languageSpinner: Spinner
     private lateinit var cardView: LinearLayout
     private lateinit var titleView: TextView
@@ -202,12 +230,22 @@ class ProcessTextActivity : Activity() {
     private var speechSessionSeq = 0L
     private var activeSpeechTag: String? = null
     private var isSpeechLoading = false
+    private var isClipboardMode = false
+    private var clipboardConsumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         strings = PopupStrings.resolve("system")
 
         try {
+            isClipboardMode = intent?.action == ACTION_TRANSLATE_CLIPBOARD ||
+                intent?.getBooleanExtra(EXTRA_FROM_CLIPBOARD, false) == true
+            if (isClipboardMode) {
+                // 先挂载极简全透明占位视图以获取前台焦点，避免在读到有效剪贴板文本前闪烁空卡片
+                setContentView(View(this).apply { setBackgroundColor(Color.TRANSPARENT) })
+                return
+            }
+
             val selected = extractIncomingText(intent)
             if (selected.isEmpty()) {
                 finish()
@@ -227,6 +265,78 @@ class ProcessTextActivity : Activity() {
                 Toast.makeText(this, strings.openPopupFailed(detail), Toast.LENGTH_LONG).show()
                 finish()
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isClipboardMode && !clipboardConsumed) {
+            clipboardConsumed = true
+            handleClipboardLaunch()
+        }
+    }
+
+    /** 窗口获焦后一次性读取系统剪贴板纯文本；空或非文本则按有效界面语言轻提示并关闭 */
+    private fun handleClipboardLaunch() {
+        val clipText = readClipboardPlainText()
+        if (clipText.isEmpty()) {
+            val appDataDir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                dataDir
+            } else {
+                File(applicationInfo.dataDir)
+            }
+            val dbPath = File(appDataDir, "snaptrans.db").absolutePath
+            executor.execute {
+                val resolvedStrings = try {
+                    val tempClient = SnapTransClient(dbPath)
+                    PopupStrings.resolve(tempClient.getSettings().language)
+                } catch (_: Throwable) {
+                    PopupStrings.resolve("system")
+                }
+                runOnUiThread {
+                    Toast.makeText(this, resolvedStrings.clipboardEmpty, Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+            }
+            return
+        }
+
+        try {
+            sourceText = clipText
+            isPopupDark = resolvePopupDark("system")
+            setContentView(buildPopupView(isPopupDark))
+            initAndTranslate()
+        } catch (t: Throwable) {
+            val detail = formatErrorSummary(t)
+            if (::resultView.isInitialized && ::statusBadge.isInitialized) {
+                statusBadge.text = strings.error
+                resultView.text = strings.openPopupFailed(detail)
+            } else {
+                Toast.makeText(this, strings.openPopupFailed(detail), Toast.LENGTH_LONG).show()
+                finish()
+            }
+        }
+    }
+
+    /** 安全读取剪贴板中的纯文本内容（过滤纯图片/非文本 URI） */
+    private fun readClipboardPlainText(): String {
+        return try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return ""
+            val clip = clipboard.primaryClip ?: return ""
+            if (clip.itemCount <= 0) return ""
+            val item = clip.getItemAt(0) ?: return ""
+            val desc = clip.description
+            val hasTextMime = desc != null && (0 until desc.mimeTypeCount).any { idx ->
+                val mime = desc.getMimeType(idx).lowercase(Locale.ROOT)
+                mime.startsWith("text/")
+            }
+            if (item.text == null && item.htmlText == null && item.uri != null && !hasTextMime) {
+                return ""
+            }
+            item.coerceToText(this)?.toString()?.trim().orEmpty()
+        } catch (_: Throwable) {
+            ""
         }
     }
 
@@ -273,6 +383,9 @@ class ProcessTextActivity : Activity() {
                 val view = super.getView(position, convertView, parent) as TextView
                 view.setTextColor(textPrimary)
                 view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                view.gravity = Gravity.CENTER_VERTICAL
+                view.includeFontPadding = false
+                view.setPadding(dp(8), dp(4), dp(4), dp(4))
                 return view
             }
 
@@ -324,6 +437,13 @@ class ProcessTextActivity : Activity() {
             }
         }
         if (::resultView.isInitialized) resultView.setTextColor(textPrimary)
+        if (::loadingTextView.isInitialized) loadingTextView.setTextColor(textSecondary)
+        if (::loadingSpinner.isInitialized) {
+            loadingSpinner.indeterminateTintList = ColorStateList.valueOf(textSecondary)
+        }
+        if (::dictContainer.isInitialized && dictContainer.visibility == View.VISIBLE && lastTranslatedText.isNotEmpty()) {
+            renderTranslationContent(lastTranslatedText)
+        }
         if (::openAppBtn.isInitialized) {
             openAppBtn.setTextColor(accentFg)
             openAppBtn.background = GradientDrawable().apply {
@@ -368,6 +488,7 @@ class ProcessTextActivity : Activity() {
         strings = PopupStrings.resolve(pref)
         if (::openAppBtn.isInitialized) openAppBtn.text = strings.openSettings
         if (::copyBtn.isInitialized) copyBtn.text = strings.copyTranslation
+        if (::loadingTextView.isInitialized) loadingTextView.text = strings.translating
         updateSpeakButtonLabel()
         if (::favoriteBtn.isInitialized) {
             favoriteBtn.text = if (isFavorite) strings.favorited else strings.favorite
@@ -411,41 +532,18 @@ class ProcessTextActivity : Activity() {
         super.onDestroy()
     }
 
-    /** 从词典输出中提取可读释义正文（过滤音标、小标题与词性前缀，便于目标语言朗读） */
+    /** 从词典输出中提取可读释义正文（复用 DictionaryParser 彻底隔离音标与例句） */
     private fun extractSpeakableTranslation(raw: String): String {
         if (resolvedMode != "word") return raw.trim()
-        val posPrefix = Regex("^(?:n\\.f\\.|n\\.m\\.|vt\\.|vi\\.|adj\\.|adv\\.|prep\\.|conj\\.|pron\\.|interj\\.|num\\.|art\\.|phr\\.|pl\\.|aux\\.|abbr\\.|idiom\\.|n\\.|v\\.)\\s*[:：]?\\s*", RegexOption.IGNORE_CASE)
-        val zhPosPrefix = Regex("^(?:名词|动词|形容词|副词|代词|介词|连词|助词|叹词|感叹词|数词|量词|常用语|惯用语|习语|短语|缩略语|固定搭配)\\s*[:：]\\s*")
-        val sectionPrefix = Regex("^(?:\\d+\\.\\s*)?(?:音标/读音|音标|读音|发音|拼音|phonetic|pronunciation|词性与核心释义|词性与释义|词性及释义|核心释义|释义|双语例句|例句|definitions?|meanings?|examples?)\\s*[:：]?\\s*$", RegexOption.IGNORE_CASE)
-        val phoneticLine = Regex("^(?:(?:英|美|uk|us|ipa)\\s*[:：]?\\s*)?(?:/[^/\\n]{1,64}/|\\[[^\\]\\n]{1,64}\\])$", RegexOption.IGNORE_CASE)
-        val pinyinLine = Regex("^[a-zA-ZāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüÜ\\s·'\"’-]{1,64}$")
-        val pinyinTone = Regex("[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]")
-        val bulletPrefix = Regex("^(?:[-*•]|\\d+\\.)\\s*")
-        val leadingTitlePrefix = Regex("^(?:\\d+\\.\\s*)?(?:词性与核心释义|词性与释义|词性及释义|核心释义|释义|definitions?|meanings?)\\s*[:：]\\s*", RegexOption.IGNORE_CASE)
-        val examplesHeader = Regex("^(?:\\d+\\.\\s*)?(?:双语例句|例句|examples?)\\s*[:：]?", RegexOption.IGNORE_CASE)
-
-        val meanings = mutableListOf<String>()
-        for (rawLine in raw.lines()) {
-            var line = rawLine.trim()
-                .replace(Regex("^#{1,6}\\s+"), "")
-                .replace("**", "")
-                .replace("__", "")
-                .replace("`", "")
-                .trim()
-            if (line.isEmpty()) continue
-            if (examplesHeader.containsMatchIn(line)) break
-            if (sectionPrefix.matches(line)) continue
-            if (Regex("^(?:\\d+\\.\\s*)?(?:音标/读音|音标|读音|发音|拼音|phonetic|pronunciation)\\s*[:：]", RegexOption.IGNORE_CASE).containsMatchIn(line)) continue
-            line = line.replace(leadingTitlePrefix, "").replace(bulletPrefix, "").trim()
-            if (line.isEmpty()) continue
-            if (phoneticLine.matches(line)) continue
-            if (pinyinTone.containsMatchIn(line) && pinyinLine.matches(line)) continue
-            val stripped = line.replace(posPrefix, "").replace(zhPosPrefix, "").trim()
-            if (stripped.isNotEmpty()) {
-                meanings.add(stripped)
-            }
+        val parsed = DictionaryParser.parse(raw)
+        if (parsed != null && parsed.entries.isNotEmpty()) {
+            val joined = parsed.entries
+                .map { it.meaning.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString("；")
+            if (joined.isNotEmpty()) return joined
         }
-        return if (meanings.isNotEmpty()) meanings.joinToString("；") else raw.trim()
+        return DictionaryParser.stripMarkdown(raw)
     }
 
     /** 刷新底栏朗读按钮文字 */
@@ -694,10 +792,11 @@ class ProcessTextActivity : Activity() {
                     applyPopupLanguage(settings.language)
                     syncLanguageSpinner(targetLangCode)
                     if (!settings.hasApiKey) {
+                        showLoadingState(false)
                         statusBadge.text = strings.pendingConfig
                         resultView.text = strings.missingKeyHint
                         openAppBtn.visibility = View.VISIBLE
-                        copyBtn.isEnabled = false
+                        setActionEnabled(copyBtn, false)
                     } else {
                         startStreamingTranslation(targetLangCode)
                     }
@@ -707,6 +806,7 @@ class ProcessTextActivity : Activity() {
                     if (::languageSpinner.isInitialized) {
                         languageSpinner.post { isSpinnerReady = true }
                     }
+                    showLoadingState(false)
                     statusBadge.text = strings.error
                     resultView.text = strings.initCoreFailed(formatErrorSummary(t))
                 }
@@ -714,51 +814,316 @@ class ProcessTextActivity : Activity() {
         }
     }
 
+    /** 切换翻译中加载指示器与译文结果区可见性 */
+    private fun showLoadingState(loading: Boolean) {
+        if (::loadingRow.isInitialized) {
+            loadingRow.visibility = if (loading) View.VISIBLE else View.GONE
+        }
+        if (loading) {
+            if (::resultView.isInitialized) resultView.visibility = View.GONE
+            if (::dictContainer.isInitialized) dictContainer.visibility = View.GONE
+        } else {
+            if (::dictContainer.isInitialized && dictContainer.visibility != View.VISIBLE && ::resultView.isInitialized) {
+                resultView.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    /** 统一渲染译文内容：词典模式命中结构时使用分层卡片排版，否则平滑回退自然正文 */
+    private fun renderTranslationContent(rawText: String) {
+        lastTranslatedText = rawText
+        val trimmedHeadword = sourceText.trim()
+        val showHeadword = trimmedHeadword.isNotEmpty() &&
+            trimmedHeadword.length <= 42 &&
+            !trimmedHeadword.contains('\n')
+
+        val parsed = if (resolvedMode == "word") DictionaryParser.parse(rawText) else null
+        if (parsed == null) {
+            if (::sourceView.isInitialized) sourceView.visibility = View.VISIBLE
+            if (::dictContainer.isInitialized) {
+                dictContainer.visibility = View.GONE
+                dictContainer.removeAllViews()
+            }
+            if (::resultView.isInitialized) {
+                resultView.visibility = View.VISIBLE
+                resultView.text = if (resolvedMode == "word") DictionaryParser.stripMarkdown(rawText) else rawText
+            }
+            return
+        }
+
+        val textPrimary = if (isPopupDark) Color.parseColor("#F4F4F5") else Color.parseColor("#18181B")
+        val textSecondary = if (isPopupDark) Color.parseColor("#A1A1AA") else Color.parseColor("#52525B")
+        val textMuted = if (isPopupDark) Color.parseColor("#71717A") else Color.parseColor("#71717A")
+        val badgeBg = if (isPopupDark) Color.parseColor("#23232A") else Color.parseColor("#EFEFE9")
+        val exampleBg = if (isPopupDark) Color.parseColor("#141418") else Color.parseColor("#F9F9F7")
+        val dividerColor = if (isPopupDark) Color.parseColor("#27272F") else Color.parseColor("#E5E5E0")
+        val mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+        if (::sourceView.isInitialized) {
+            sourceView.visibility = if (showHeadword) View.GONE else View.VISIBLE
+        }
+        if (::resultView.isInitialized) resultView.visibility = View.GONE
+        if (!::dictContainer.isInitialized) return
+
+        dictContainer.removeAllViews()
+        dictContainer.visibility = View.VISIBLE
+
+        // 1. 词头 + 音标（点击整行可朗读原词）
+        if (showHeadword || !parsed.phonetic.isNullOrBlank()) {
+            val headwordRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                setOnClickListener {
+                    if (showHeadword) toggleSpeak("source", trimmedHeadword, "auto")
+                }
+            }
+            if (showHeadword) {
+                val wordView = TextView(this).apply {
+                    text = trimmedHeadword
+                    setTextColor(textPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    includeFontPadding = false
+                }
+                headwordRow.addView(wordView, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ))
+            }
+            if (!parsed.phonetic.isNullOrBlank()) {
+                val phoneticView = TextView(this).apply {
+                    text = parsed.phonetic
+                    setTextColor(textMuted)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    includeFontPadding = false
+                }
+                headwordRow.addView(phoneticView, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(2)
+                    if (showHeadword) marginStart = dp(10)
+                })
+            }
+            if (showHeadword) {
+                val speakIcon = ImageView(this).apply {
+                    setImageResource(R.drawable.ic_speak_small)
+                    setColorFilter(textSecondary)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    val pad = dp(5)
+                    setPadding(pad, pad, pad, pad)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(badgeBg)
+                    }
+                    contentDescription = strings.speak
+                }
+                headwordRow.addView(speakIcon, LinearLayout.LayoutParams(dp(26), dp(26)).apply {
+                    marginStart = dp(10)
+                })
+            }
+            dictContainer.addView(headwordRow, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12) })
+        }
+
+        // 2. 词性圆角小徽标 + 核心释义（统一无 fontPadding、固定徽标宽度与行高，像素级对齐）
+        if (parsed.entries.isNotEmpty()) {
+            val entriesBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            parsed.entries.forEachIndexed { idx, entry ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                }
+                if (!entry.pos.isNullOrBlank()) {
+                    val posBadge = TextView(this).apply {
+                        text = entry.pos
+                        minWidth = dp(28)
+                        gravity = Gravity.CENTER
+                        setTextColor(textSecondary)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        typeface = mediumTypeface
+                        includeFontPadding = false
+                        setPadding(dp(6), 0, dp(6), 0)
+                        background = GradientDrawable().apply {
+                            setColor(badgeBg)
+                            cornerRadius = dp(6).toFloat()
+                        }
+                    }
+                    row.addView(posBadge, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        dp(20),
+                    ).apply {
+                        marginEnd = dp(9)
+                    })
+                }
+                val meaningView = TextView(this).apply {
+                    text = entry.meaning
+                    minHeight = dp(20)
+                    gravity = Gravity.CENTER_VERTICAL
+                    includeFontPadding = false
+                    setTextColor(textPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    setLineSpacing(dp(3).toFloat(), 1.0f)
+                    setTextIsSelectable(true)
+                }
+                row.addView(meaningView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                entriesBox.addView(row, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (idx > 0) topMargin = dp(8)
+                })
+            }
+            dictContainer.addView(entriesBox, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (parsed.examples.isNotEmpty()) bottomMargin = dp(14)
+            })
+        }
+
+        // 3. 双语例句柔色圆角容器（例句间 1dp 细分割线，点击可朗读该句）
+        if (parsed.examples.isNotEmpty()) {
+            val exampleCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(exampleBg)
+                    setStroke(dp(1), dividerColor)
+                    cornerRadius = dp(12).toFloat()
+                }
+            }
+            parsed.examples.forEachIndexed { idx, ex ->
+                if (idx > 0) {
+                    exampleCard.addView(View(this).apply {
+                        setBackgroundColor(dividerColor)
+                    }, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        dp(1),
+                    ).apply {
+                        topMargin = dp(10)
+                        bottomMargin = dp(10)
+                    })
+                }
+                val itemBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    isClickable = true
+                    setOnClickListener {
+                        toggleSpeak("example_$idx", ex.source, "auto")
+                    }
+                }
+                val srcView = TextView(this).apply {
+                    text = ex.source
+                    setTextColor(textPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    setLineSpacing(dp(2).toFloat(), 1.15f)
+                }
+                itemBox.addView(srcView, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ))
+                if (!ex.translation.isNullOrBlank()) {
+                    val transView = TextView(this).apply {
+                        text = ex.translation
+                        setTextColor(textSecondary)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setLineSpacing(dp(2).toFloat(), 1.15f)
+                    }
+                    itemBox.addView(transView, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(4) })
+                }
+                exampleCard.addView(itemBox, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ))
+            }
+            dictContainer.addView(exampleCard, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+    }
+
+    /** 统一更新扁平操作按钮的可用状态与视觉透明度 */
+    private fun setActionEnabled(view: TextView, enabled: Boolean) {
+        view.isEnabled = enabled
+        view.alpha = if (enabled) 1f else 0.42f
+    }
+
     /** 在后台线程发起流式翻译并实时刷新 UI */
     private fun startStreamingTranslation(targetLang: String) {
         val activeClient = client ?: return
         translatedBuffer.clear()
+        lastTranslatedText = ""
         currentHistoryId = null
         isFavorite = false
 
         runOnUiThread {
             statusBadge.text = strings.translating
             resultView.text = ""
-            copyBtn.isEnabled = false
-            favoriteBtn.isEnabled = false
+            if (::sourceView.isInitialized) sourceView.visibility = View.VISIBLE
+            if (::dictContainer.isInitialized) {
+                dictContainer.visibility = View.GONE
+                dictContainer.removeAllViews()
+            }
+            showLoadingState(true)
+            setActionEnabled(copyBtn, false)
+            setActionEnabled(favoriteBtn, false)
             favoriteBtn.text = strings.favorite
             openAppBtn.visibility = View.GONE
         }
 
         var errorReported = false
+        var hasFirstDelta = false
         val callback = object : FfiStreamCallback {
             override fun onStarted(resolvedMode: String) {
                 this@ProcessTextActivity.resolvedMode = resolvedMode
                 runOnUiThread {
-                    statusBadge.text = if (resolvedMode == "word") strings.dictMode else strings.sentenceMode
+                    val modeLabel = if (resolvedMode == "word") strings.dictMode else strings.sentenceMode
+                    statusBadge.text = if (hasFirstDelta) modeLabel else "$modeLabel · ${strings.translating}"
                 }
             }
 
             override fun onDelta(text: String) {
+                if (text.isNotEmpty()) {
+                    hasFirstDelta = true
+                }
                 translatedBuffer.append(text)
                 val snapshot = translatedBuffer.toString()
                 runOnUiThread {
-                    resultView.text = snapshot
+                    if (hasFirstDelta) {
+                        showLoadingState(false)
+                        statusBadge.text = if (resolvedMode == "word") strings.dictMode else strings.sentenceMode
+                    }
+                    renderTranslationContent(snapshot)
                 }
             }
 
             override fun onCompleted(fullText: String, historyId: Long) {
                 currentHistoryId = historyId
                 runOnUiThread {
-                    resultView.text = fullText
-                    copyBtn.isEnabled = true
-                    favoriteBtn.isEnabled = true
+                    showLoadingState(false)
+                    statusBadge.text = if (resolvedMode == "word") strings.dictMode else strings.sentenceMode
+                    renderTranslationContent(fullText)
+                    setActionEnabled(copyBtn, true)
+                    setActionEnabled(favoriteBtn, true)
                 }
             }
 
             override fun onError(message: String) {
                 errorReported = true
                 runOnUiThread {
+                    showLoadingState(false)
+                    if (::sourceView.isInitialized) sourceView.visibility = View.VISIBLE
+                    if (::dictContainer.isInitialized) dictContainer.visibility = View.GONE
+                    resultView.visibility = View.VISIBLE
                     statusBadge.text = strings.failed
                     resultView.text = message
                     // 直接依据结构化密钥配置状态展示引导按钮，不再匹配错误字符串子串
@@ -776,6 +1141,10 @@ class ProcessTextActivity : Activity() {
                 // 若底层在触发 onError 前直接抛出 Error/Exception，则在浮窗内兜底展示可读错误
                 if (!errorReported) {
                     runOnUiThread {
+                        showLoadingState(false)
+                        if (::sourceView.isInitialized) sourceView.visibility = View.VISIBLE
+                        if (::dictContainer.isInitialized) dictContainer.visibility = View.GONE
+                        resultView.visibility = View.VISIBLE
                         statusBadge.text = strings.failed
                         resultView.text = strings.executeFailed(formatErrorSummary(t))
                     }
@@ -813,7 +1182,7 @@ class ProcessTextActivity : Activity() {
 
     /** 复制译文到系统剪贴板 */
     private fun copyResult() {
-        val text = resultView.text?.toString().orEmpty()
+        val text = lastTranslatedText.ifBlank { resultView.text?.toString().orEmpty() }
         if (text.isBlank()) return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("SnapTrans", text))
@@ -914,35 +1283,91 @@ class ProcessTextActivity : Activity() {
             }
         }
 
-        // 流式译文展示区
+        // 流式译文展示区（含轻量加载指示器）
         val scrollView = ScrollView(this)
+        val contentContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        loadingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        loadingSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+        }
+        loadingTextView = TextView(this).apply {
+            text = strings.translating
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            includeFontPadding = false
+        }
+        loadingRow.addView(loadingSpinner, LinearLayout.LayoutParams(dp(18), dp(18)))
+        loadingRow.addView(loadingTextView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = dp(10) })
+
+        dictContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
         resultView = TextView(this).apply {
             text = ""
+            visibility = View.GONE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setLineSpacing(dp(4).toFloat(), 1.1f)
             setTextIsSelectable(true)
         }
-        scrollView.addView(resultView)
+        contentContainer.addView(loadingRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        contentContainer.addView(dictContainer, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        contentContainer.addView(resultView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        scrollView.addView(contentContainer)
+
+        val actionTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        fun createFlatActionButton(label: String, onClick: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                isSingleLine = true
+                typeface = actionTypeface
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(dp(16), 0, dp(16), 0)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+        }
 
         // 引导去主应用设置按钮（仅未配置密钥时显示）
-        openAppBtn = Button(this).apply {
-            text = strings.openSettings
+        openAppBtn = createFlatActionButton(strings.openSettings) { openMainApp() }.apply {
             visibility = View.GONE
-            isAllCaps = false
-            setOnClickListener { openMainApp() }
         }
 
         // 底栏操作：朗读、收藏与复制
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
-        speakBtn = Button(this).apply {
-            text = strings.speak
-            isAllCaps = false
-            setOnClickListener {
-                // 顶部原文卡片已支持点按朗读原文；底栏按钮统一优先朗读译文（词典模式剥离音标与词性前缀）
-                val rawTarget = translatedBuffer.toString().ifBlank { resultView.text?.toString().orEmpty() }
+        speakBtn = createFlatActionButton(strings.speak) {
+            // 外译中词典模式一键朗读原词发音；其他方向（中译外/句子）朗读核心译文（隔离例句）
+            val isCjkSource = Regex("[\\u4e00-\\u9fff\\u3040-\\u30ff\\uac00-\\ud7af]").containsMatchIn(sourceText)
+            if (resolvedMode == "word" && targetLangCode.startsWith("zh", ignoreCase = true) && !isCjkSource) {
+                toggleSpeak("primary", sourceText, "auto")
+            } else {
+                val rawTarget = translatedBuffer.toString()
+                    .ifBlank { lastTranslatedText }
+                    .ifBlank { resultView.text?.toString().orEmpty() }
                 val speakTarget = extractSpeakableTranslation(rawTarget)
                 if (speakTarget.isNotBlank()) {
                     toggleSpeak("primary", speakTarget, targetLangCode)
@@ -951,26 +1376,19 @@ class ProcessTextActivity : Activity() {
                 }
             }
         }
-        favoriteBtn = Button(this).apply {
-            text = strings.favorite
-            isEnabled = false
-            isAllCaps = false
-            setOnClickListener { toggleFavorite() }
-        }
-        copyBtn = Button(this).apply {
-            text = strings.copyTranslation
-            isEnabled = false
-            isAllCaps = false
-            setOnClickListener { copyResult() }
-        }
+        favoriteBtn = createFlatActionButton(strings.favorite) { toggleFavorite() }
+        setActionEnabled(favoriteBtn, false)
+        copyBtn = createFlatActionButton(strings.copyTranslation) { copyResult() }
+        setActionEnabled(copyBtn, false)
+
         footer.addView(speakBtn, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
         ).apply { marginEnd = dp(8) })
         footer.addView(favoriteBtn, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
         ).apply { marginEnd = dp(8) })
         footer.addView(copyBtn, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)
         ))
 
         cardView.addView(header)
@@ -985,10 +1403,13 @@ class ProcessTextActivity : Activity() {
         ).apply { bottomMargin = dp(8) })
         cardView.addView(footer)
 
+        val maxCardWidth = dp(580)
+        val screenCardWidth = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(280))
+        val cardWidth = if (screenCardWidth < maxCardWidth) screenCardWidth else maxCardWidth
         val cardParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
+            cardWidth,
             dp(360),
-            Gravity.BOTTOM
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         ).apply {
             setMargins(dp(12), dp(24), dp(12), dp(16))
         }

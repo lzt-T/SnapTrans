@@ -1,0 +1,34 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.snaptrans.apkinstaller" >
+4
+5    <uses-sdk android:minSdkVersion="24" />
+5-->INJECTED
+5-->INJECTED
+6
+7    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+7-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:3:5-83
+7-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:3:22-80
+8
+9    <application>
+9-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:5:5-15:19
+10        <provider
+10-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:6:9-14:20
+11            android:name="com.snaptrans.apkinstaller.ApkInstallerFileProvider"
+11-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:7:13-79
+12            android:authorities="${applicationId}.apkinstaller.fileprovider"
+12-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:8:13-77
+13            android:exported="false"
+13-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:9:13-37
+14            android:grantUriPermissions="true" >
+14-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:10:13-47
+15            <meta-data
+15-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:11:13-13:68
+16                android:name="android.support.FILE_PROVIDER_PATHS"
+16-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:12:17-67
+17                android:resource="@xml/apk_installer_file_paths" />
+17-->D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\AndroidManifest.xml:13:17-65
+18        </provider>
+19    </application>
+20
+21</manifest>

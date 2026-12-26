@@ -1,0 +1,2 @@
+com.snaptrans.apkinstaller
+xml apk_installer_file_paths

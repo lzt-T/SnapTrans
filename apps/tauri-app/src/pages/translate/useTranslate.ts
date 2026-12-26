@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
+  cancelTranslate,
   clearHistory,
   listHistory,
   streamTranslate,
@@ -47,6 +48,8 @@ export function useTranslate({
   const [recentRecords, setRecentRecords] = useState<HistoryRecord[]>([]);
 
   const requestSeqRef = useRef(0);
+  const isTranslatingRef = useRef(false);
+  const hasStreamedTextRef = useRef(false);
   const hasSyncedDefaultsRef = useRef(false);
   const prevDefaultSourceLangRef = useRef(settings.defaultSourceLang);
   const prevDefaultTargetLangRef = useRef(settings.defaultTargetLang);
@@ -83,6 +86,8 @@ export function useTranslate({
 
     const seq = requestSeqRef.current + 1;
     requestSeqRef.current = seq;
+    isTranslatingRef.current = true;
+    hasStreamedTextRef.current = false;
 
     setIsTranslating(true);
     setErrorMessage('');
@@ -105,8 +110,12 @@ export function useTranslate({
           if (event.type === 'started') {
             setResolvedMode(event.resolved_mode);
           } else if (event.type === 'delta') {
+            if (event.text.length > 0) {
+              hasStreamedTextRef.current = true;
+            }
             setTranslatedText((prev) => prev + event.text);
           } else if (event.type === 'completed') {
+            hasStreamedTextRef.current = event.full_text.length > 0;
             setTranslatedText(event.full_text);
             setHistoryId(event.history_id);
             setIsFavorite(Boolean(event.is_favorite));
@@ -122,9 +131,24 @@ export function useTranslate({
       setErrorMessage(msg);
     } finally {
       if (requestSeqRef.current === seq) {
+        isTranslatingRef.current = false;
         setIsTranslating(false);
       }
     }
+  };
+
+  /** 主动取消当前流式翻译，保留原文；若尚未输出文本则恢复右栏空态 */
+  const handleCancel = () => {
+    if (!isTranslatingRef.current) return;
+    requestSeqRef.current += 1;
+    isTranslatingRef.current = false;
+    setIsTranslating(false);
+    setErrorMessage('');
+    if (!hasStreamedTextRef.current) {
+      setTranslatedSource('');
+      setResolvedMode(null);
+    }
+    void cancelTranslate().catch(() => {});
   };
 
   /** 一键读取剪贴板并立即发起翻译（Android 优先原生桥接兜底） */
@@ -143,7 +167,10 @@ export function useTranslate({
 
   /** 清空输入与当前译文状态 */
   const handleClear = () => {
+    const wasTranslating = isTranslatingRef.current;
     requestSeqRef.current += 1;
+    isTranslatingRef.current = false;
+    hasStreamedTextRef.current = false;
     setSourceText('');
     setTranslatedSource('');
     setTranslatedText('');
@@ -152,11 +179,17 @@ export function useTranslate({
     setHistoryId(null);
     setIsFavorite(false);
     setIsTranslating(false);
+    if (wasTranslating) {
+      void cancelTranslate().catch(() => {});
+    }
   };
 
   /** 回填一条最近翻译记录 */
   const handleSelectRecent = (record: HistoryRecord) => {
+    const wasTranslating = isTranslatingRef.current;
     requestSeqRef.current += 1;
+    isTranslatingRef.current = false;
+    hasStreamedTextRef.current = record.translatedText.length > 0;
     setSourceText(record.sourceText);
     setTranslatedSource(record.sourceText);
     setTranslatedText(record.translatedText);
@@ -167,6 +200,9 @@ export function useTranslate({
     setIsFavorite(record.isFavorite);
     setErrorMessage('');
     setIsTranslating(false);
+    if (wasTranslating) {
+      void cancelTranslate().catch(() => {});
+    }
   };
 
   /** 清空未收藏的历史记录并刷新最近列表 */
@@ -251,7 +287,10 @@ export function useTranslate({
   /** 从历史记录回填原文、译文与语种 */
   useEffect(() => {
     if (!restoredRecord) return;
+    const wasTranslating = isTranslatingRef.current;
     requestSeqRef.current += 1;
+    isTranslatingRef.current = false;
+    hasStreamedTextRef.current = restoredRecord.translatedText.length > 0;
     setSourceText(restoredRecord.sourceText);
     setTranslatedSource(restoredRecord.sourceText);
     setTranslatedText(restoredRecord.translatedText);
@@ -262,8 +301,21 @@ export function useTranslate({
     setIsFavorite(restoredRecord.isFavorite);
     setErrorMessage('');
     setIsTranslating(false);
+    if (wasTranslating) {
+      void cancelTranslate().catch(() => {});
+    }
     onRestoredHandled();
   }, [restoredRecord, onRestoredHandled]);
+
+  /** 组件卸载时中止仍在进行的后端翻译请求 */
+  useEffect(() => {
+    return () => {
+      if (isTranslatingRef.current) {
+        isTranslatingRef.current = false;
+        void cancelTranslate().catch(() => {});
+      }
+    };
+  }, []);
 
   return {
     sourceText,
@@ -286,6 +338,7 @@ export function useTranslate({
     canTranslate,
     canSwapLang,
     handleTranslate,
+    handleCancel,
     handlePasteAndTranslate,
     handleClear,
     handleSelectRecent,

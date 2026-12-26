@@ -1,0 +1,9 @@
+com.snaptrans.apkinstaller.tauri-plugin-apk-installer-pngs-0 D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\build\generated\res\pngs\debug
+com.snaptrans.apkinstaller.tauri-plugin-apk-installer-updated_navigation_xml-1 D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\build\generated\updated_navigation_xml\debug
+com.snaptrans.apkinstaller.tauri-plugin-apk-installer-mergeDebugResources-2 D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
+com.snaptrans.apkinstaller.tauri-plugin-apk-installer-mergeDebugResources-3 D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
+com.snaptrans.apkinstaller.tauri-plugin-apk-installer-debug-4 D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\build\intermediates\merged_res\debug\mergeDebugResources
+com.snaptrans.apkinstaller.tauri-plugin-apk-installer-debug-5 D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\build\intermediates\packaged_res\debug\packageDebugResources
+com.snaptrans.apkinstaller.tauri-plugin-apk-installer-debug-6 D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\debug\res
+com.snaptrans.apkinstaller.tauri-plugin-apk-installer-main-7 D:\selfProjects\SnapTrans\crates\tauri-plugin-apk-installer\android\src\main\res
+gradleHome-0 D:\Cache\gradle
