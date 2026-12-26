@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, KeyRound, Layers, RotateCcw, Star, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Toaster } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { AppToaster } from '@/components/ui/toaster';
 import SpeakButton from '@/components/SpeakButton';
 import {
   Select,
@@ -117,7 +117,7 @@ export default function ScreenshotPinPage() {
           }`}
         />
 
-        <Toaster position="bottom-center" richColors closeButton={false} />
+        <AppToaster compact position="bottom-center" />
       </div>
     );
   }
@@ -273,7 +273,7 @@ export default function ScreenshotPinPage() {
         )}
       </main>
 
-      <Toaster position="top-center" richColors closeButton={false} />
+      <AppToaster compact position="bottom-right" />
     </div>
   );
 }

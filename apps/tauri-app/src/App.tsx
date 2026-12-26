@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowUpCircle, History, Languages, Loader2, Mic, Moon, Settings, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { toast, Toaster } from 'sonner';
+import { toast } from 'sonner';
 import BrandMark from '@/components/BrandMark';
 import SettingsDialog from '@/components/SettingsDialog';
 import UpdateDialog from '@/components/UpdateDialog';
+import { AppToaster } from '@/components/ui/toaster';
 import HistoryPage from '@/pages/history';
 import TranslatePage from '@/pages/translate';
 import VoicePage from '@/pages/voice';
@@ -266,7 +267,7 @@ export default function App() {
 
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <UpdateDialog />
-      <Toaster position="top-center" richColors closeButton={false} />
+      <AppToaster />
     </div>
   );
 }

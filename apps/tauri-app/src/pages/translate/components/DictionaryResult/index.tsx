@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import SpeakButton from '@/components/SpeakButton';
 import { parseDictionaryOutput, stripMarkdownSyntax } from '@/pages/translate/utils';
+import { isMobilePlatform } from '@/utils/platform';
 
 interface DictionaryResultProps {
   /** 原文词条（仅词典模式用于展示词头） */
@@ -30,6 +31,7 @@ export default function DictionaryResult({
   loadingLabel,
 }: DictionaryResultProps) {
   const { t } = useTranslation();
+  const isMobile = isMobilePlatform();
   const displayWord = headword.trim();
   const showHeadword = displayWord.length > 0 && displayWord.length <= 42 && !displayWord.includes('\n');
 
@@ -149,7 +151,12 @@ export default function DictionaryResult({
                     label={t('tts.speakTranslation')}
                     size="2xs"
                     inline
-                    className="ml-1 -mt-0.5 opacity-60 sm:opacity-30 sm:group-hover/entry:opacity-100 sm:focus-visible:opacity-100"
+                    className="ml-1 -mt-0.5"
+                    idleClassName={
+                      isMobile
+                        ? 'opacity-60'
+                        : 'opacity-60 [@media(hover:hover)]:opacity-30 group-hover/entry:opacity-100 focus-visible:opacity-100'
+                    }
                   />
                 )}
               </span>
@@ -178,7 +185,12 @@ export default function DictionaryResult({
                     label={t('tts.speakSource')}
                     size="2xs"
                     inline
-                    className="ml-1 -mt-0.5 opacity-60 sm:opacity-30 sm:group-hover/src:opacity-100 sm:focus-visible:opacity-100"
+                    className="ml-1 -mt-0.5"
+                    idleClassName={
+                      isMobile
+                        ? 'opacity-60'
+                        : 'opacity-60 [@media(hover:hover)]:opacity-30 group-hover/src:opacity-100 focus-visible:opacity-100'
+                    }
                   />
                 )}
               </p>
@@ -193,7 +205,12 @@ export default function DictionaryResult({
                       label={t('tts.speakTranslation')}
                       size="2xs"
                       inline
-                      className="ml-1 -mt-0.5 opacity-60 sm:opacity-30 sm:group-hover/dst:opacity-100 sm:focus-visible:opacity-100"
+                      className="ml-1 -mt-0.5"
+                      idleClassName={
+                        isMobile
+                          ? 'opacity-60'
+                          : 'opacity-60 [@media(hover:hover)]:opacity-30 group-hover/dst:opacity-100 focus-visible:opacity-100'
+                      }
                     />
                   )}
                 </p>

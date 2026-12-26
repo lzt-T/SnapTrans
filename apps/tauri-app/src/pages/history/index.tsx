@@ -76,6 +76,9 @@ function getHistoryDisplayParts(item: HistoryRecord): HistoryDisplayParts {
 export default function HistoryPage({ onRestore }: HistoryPageProps) {
   const { t } = useTranslation();
   const isMobile = isMobilePlatform();
+  const hoverRevealClass = isMobile
+    ? ''
+    : '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const visibleModeFilters = isMobile
     ? MODE_FILTER_CODES.filter((code) => code !== 'screenshot')
@@ -276,8 +279,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                             text={item.sourceText}
                             langHint={item.sourceLang}
                             label={t('tts.speakSource')}
-                            size="xs"
-                            className="!h-5 !w-5"
+                            size="2xs"
                           />
                         ) : (
                           <span aria-hidden="true" className="h-5 w-5 shrink-0" />
@@ -301,8 +303,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                             text={speakableTranslation}
                             langHint={item.targetLang}
                             label={t('tts.speakTranslation')}
-                            size="xs"
-                            className="!h-5 !w-5"
+                            size="2xs"
                           />
                         ) : (
                           <span aria-hidden="true" className="h-5 w-5 shrink-0" />
@@ -322,7 +323,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                         onClick={() => void handleCopy(item.translatedText)}
                         aria-label={t('common.copyTranslation')}
                         title={t('common.copyTranslation')}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+                        className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]${hoverRevealClass ? ` ${hoverRevealClass}` : ''}`}
                       >
                         <Copy className="h-3.5 w-3.5" />
                       </button>
@@ -331,7 +332,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                         onClick={() => void handleDelete(item.id)}
                         aria-label={t('history.deleteRecord')}
                         title={t('history.deleteRecord')}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+                        className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)]${hoverRevealClass ? ` ${hoverRevealClass}` : ''}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -343,7 +344,7 @@ export default function HistoryPage({ onRestore }: HistoryPageProps) {
                         className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ${
                           item.isFavorite
                             ? 'text-[var(--color-star)] hover:bg-[var(--color-star-bg)]'
-                            : 'text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
+                            : `text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]${hoverRevealClass ? ` ${hoverRevealClass}` : ''}`
                         }`}
                       >
                         <Star

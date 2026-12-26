@@ -216,6 +216,12 @@ Interactive primitives are built on **shadcn/ui** (`radix-ui` + `class-variance-
 ### Screenshot Popup Toolbar & Scan Beam
 - `36px` frosted translucent bar with `backdrop-blur-md`, compact target-language selector, `原图 / 对照` switch, and quiet peek/copy/star/pin/close buttons. Loading state sweeps a neutral silver-white beam rather than colored neon.
 
+### Toast HUD Feedback
+- **Source:** `src/components/ui/toaster.tsx` (`AppToaster`, styled via `.snaptrans-toaster` / `.snaptrans-toaster-compact` in `src/index.css`).
+- **Surface & Semantics:** Porcelain Glass frosted pill with `richColors` disabled — `rgba(255,255,255,0.94)` with `backdrop-blur(12px)`, hairline `rgba(24,24,27,0.1)` border, and soft diffused shadow in light mode; frosted `rgba(28,28,34,0.92)` with `rgba(255,255,255,0.12)` hairline border in dark mode. Semantic color appears strictly on the leading status icon via CSS custom properties (`--color-success`, `--color-danger`, `--color-star`, `--color-ink-secondary`).
+- **Sizing & Corners:** Content-adaptive `fit-content` width clamped to viewport limits (no fixed `356px` empty gap), slim `7px 13px` padding, `12px` radius (`rounded-xl`), and subtle tonal action buttons (`rgba(24,24,27,0.07)` light / `rgba(255,255,255,0.12)` dark) for interactive prompts (`撤销`, `导出 CSV`).
+- **Placement & Rhythm:** Split strictly by viewport width: wide viewports (`>=640px`, desktop and landscape tablet) anchor at `bottom-right` to clear the `52px` top bar and centered dialogs; narrow viewports (`<640px`, portrait phone and narrow desktop) anchor at `top-center` with `10px` top clearance (`env(safe-area-inset-top) + 10px` on iOS only, since Android consumes native WindowInsets). Screenshot pin windows use the `compact` variant (`bottom-center` in overlay mode, `bottom-right` in expanded card mode). Default duration is `2800ms`, extended to `4500ms` for action-bearing toasts.
+
 ## Do's and Don'ts
 
 ### Do:

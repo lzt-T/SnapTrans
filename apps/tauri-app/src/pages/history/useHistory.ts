@@ -74,6 +74,7 @@ export function useHistory() {
         toast.success(t('common.addedToFavorites'));
       } else {
         toast.success(t('common.removedFromFavorites'), {
+          duration: 4500,
           action: {
             label: t('common.undo'),
             onClick: () => void handleRestoreFavorite(id),
@@ -140,6 +141,7 @@ export function useHistory() {
         toast.success(t('history.exportedCsv', { count: filteredRecords.length }));
       } else {
         toast.success(t('history.exportedMarkdown', { count: filteredRecords.length }), {
+          duration: 4500,
           action: {
             label: t('history.alsoExportCsv'),
             onClick: () => void handleExportFavorites('csv'),

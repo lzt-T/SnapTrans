@@ -1,5 +1,6 @@
 import { Loader2, Square, Volume2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
 import { useTtsStore } from '@/stores/useTtsStore';
 
 interface SpeakButtonProps {
@@ -15,8 +16,10 @@ interface SpeakButtonProps {
   size?: '2xs' | 'xs' | 'sm';
   /** 是否以行内模式紧贴文字末尾渲染 */
   inline?: boolean;
-  /** 额外样式类（如列表 hover 显现控制） */
+  /** 始终生效的额外样式类（布局、间距等） */
   className?: string;
+  /** 仅空闲态生效的额外样式类（如列表 hover 显隐控制） */
+  idleClassName?: string;
 }
 
 /** 轻量通用朗读按钮：自动绑定全局单路互斥状态，区分空闲、合成中与播放中 */
@@ -28,6 +31,7 @@ export default function SpeakButton({
   size = 'sm',
   inline = false,
   className = '',
+  idleClassName = '',
 }: SpeakButtonProps) {
   const { t } = useTranslation();
   const activeId = useTtsStore((s) => s.activeId);
@@ -58,11 +62,18 @@ export default function SpeakButton({
       title={tooltip}
       aria-label={tooltip}
       aria-pressed={isActive}
-      className={`${displayClass} shrink-0 cursor-pointer items-center justify-center rounded-full transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] ${sizeClass} ${
+      className={cn(
+        displayClass,
+        'shrink-0 cursor-pointer items-center justify-center rounded-full transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)]',
+        sizeClass,
         isActive
           ? 'bg-[var(--color-surface-muted)] text-[var(--color-ink)] opacity-100'
-          : `text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)] ${className}`
-      }`}
+          : [
+              'text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-ink)]',
+              idleClassName,
+            ],
+        className,
+      )}
     >
       {isLoading ? (
         <Loader2 className={`${iconClass} animate-spin`} />
