@@ -3,6 +3,8 @@ target/
 node_modules/
 dist/
 apps/tauri-app/src-tauri/gen/
+crates/tauri-plugin-apk-installer/android/build/
+crates/tauri-plugin-apk-installer/android/.tauri/
 
 # 本地数据库与环境变量
 *.db
