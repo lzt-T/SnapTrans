@@ -41,48 +41,84 @@ function extractManifestComponents(snippetRaw) {
   const blocks = [];
   let match;
   while ((match = blockRegex.exec(cleaned)) !== null) {
+    const tag = match[1];
     const xml = match[0].trim();
     const nameMatch = /android:name="([^"]+)"/.exec(xml);
     if (!nameMatch) continue;
-    blocks.push({ name: nameMatch[1], xml });
+    blocks.push({ tag, name: nameMatch[1], xml });
   }
   return blocks;
 }
 
-/** 按各组件 android:name 逐项幂等合并 AndroidManifest.process-text.snippet.xml 至 AndroidManifest.xml */
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function indentComponentXml(xml) {
+  return xml
+    .split('\n')
+    .map((line) => (line.trim() ? `        ${line}` : ''))
+    .join('\n');
+}
+
+function normalizeXmlWhitespace(xml) {
+  return xml.replace(/\s+/g, ' ').trim();
+}
+
+/** 按各组件 android:name 逐项幂等合并或就地更新 AndroidManifest.process-text.snippet.xml 至 AndroidManifest.xml */
 export function mergeManifestSnippet(manifestPath, snippetPath) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
   const snippetRaw = fs.readFileSync(snippetPath, 'utf8');
   const components = extractManifestComponents(snippetRaw);
-  const missing = components.filter(
-    (comp) => !manifest.includes(`android:name="${comp.name}"`),
-  );
+  const updatedNames = [];
+  const missing = [];
 
-  if (missing.length === 0) {
-    console.log('[SnapTrans] AndroidManifest.xml 已包含全部原生组件，跳过合并');
+  for (const comp of components) {
+    const escapedName = escapeRegExp(comp.name);
+    const existingRegex = new RegExp(
+      `[ \\t]*<${comp.tag}\\b[^>]*\\bandroid:name="${escapedName}"[^>]*(?:\\/>|>[\\s\\S]*?<\\/${comp.tag}>)`,
+    );
+    const existingMatch = existingRegex.exec(manifest);
+    const formatted = indentComponentXml(comp.xml);
+    if (existingMatch) {
+      if (normalizeXmlWhitespace(existingMatch[0]) !== normalizeXmlWhitespace(comp.xml)) {
+        manifest =
+          manifest.slice(0, existingMatch.index) +
+          formatted +
+          manifest.slice(existingMatch.index + existingMatch[0].length);
+        updatedNames.push(comp.name);
+      }
+    } else {
+      missing.push({ ...comp, formatted });
+    }
+  }
+
+  if (missing.length > 0) {
+    const closingTag = '</application>';
+    const idx = manifest.lastIndexOf(closingTag);
+    if (idx === -1) {
+      throw new Error(`未在 ${manifestPath} 中找到 ${closingTag}`);
+    }
+    const indentedBlock = missing.map((comp) => comp.formatted).join('\n\n');
+    manifest = `${manifest.slice(0, idx)}${indentedBlock}\n    ${manifest.slice(idx)}`;
+  }
+
+  if (updatedNames.length === 0 && missing.length === 0) {
+    console.log('[SnapTrans] AndroidManifest.xml 全部原生组件均已是最新，跳过合并');
     return;
   }
 
-  const closingTag = '</application>';
-  const idx = manifest.lastIndexOf(closingTag);
-  if (idx === -1) {
-    throw new Error(`未在 ${manifestPath} 中找到 ${closingTag}`);
-  }
-
-  const indentedBlock = missing
-    .map((comp) =>
-      comp.xml
-        .split('\n')
-        .map((line) => (line.trim() ? `        ${line}` : ''))
-        .join('\n'),
-    )
-    .join('\n\n');
-
-  manifest = `${manifest.slice(0, idx)}${indentedBlock}\n    ${manifest.slice(idx)}`;
   fs.writeFileSync(manifestPath, manifest, 'utf8');
-  console.log(
-    `[SnapTrans] 已向 AndroidManifest.xml 合并组件：${missing.map((c) => c.name).join(', ')}`,
-  );
+  if (updatedNames.length > 0) {
+    console.log(
+      `[SnapTrans] 已就地更新 AndroidManifest.xml 组件：${updatedNames.join(', ')}`,
+    );
+  }
+  if (missing.length > 0) {
+    console.log(
+      `[SnapTrans] 已向 AndroidManifest.xml 新增组件：${missing.map((c) => c.name).join(', ')}`,
+    );
+  }
 }
 
 /** 幂等为 AndroidManifest.xml 注入音频采集双权限及可选麦克风特性声明 */

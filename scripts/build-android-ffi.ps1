@@ -120,15 +120,27 @@ if (Test-Path $GenAndroidMain) {
         $ComponentMatches = [regex]::Matches($SnippetClean, "<(activity|service)\b[^>]*>[\s\S]*?</\1>")
         $MissingBlocks = @()
         $AddedNames = @()
+        $UpdatedNames = @()
         foreach ($m in $ComponentMatches) {
+            $Tag = $m.Groups[1].Value
             $Block = $m.Value.Trim()
             $NameMatch = [regex]::Match($Block, 'android:name="([^"]+)"')
             if (-not $NameMatch.Success) { continue }
             $CompName = $NameMatch.Groups[1].Value
-            if (-not $Manifest.Contains("android:name=`"$CompName`"")) {
-                $Indented = ($Block -split "`r?`n" | ForEach-Object {
-                    if ($_.Trim()) { "        $_" } else { "" }
-                }) -join "`n"
+            $Indented = ($Block -split "`r?`n" | ForEach-Object {
+                if ($_.Trim()) { "        $_" } else { "" }
+            }) -join "`n"
+            $EscapedName = [regex]::Escape($CompName)
+            $ExistingPattern = "[ \t]*<$Tag\b[^>]*\bandroid:name=`"$EscapedName`"[^>]*(?:/>|>[\s\S]*?</$Tag>)"
+            $ExistingMatch = [regex]::Match($Manifest, $ExistingPattern)
+            if ($ExistingMatch.Success) {
+                $NormExisting = [regex]::Replace($ExistingMatch.Value, "\s+", " ").Trim()
+                $NormTarget = [regex]::Replace($Block, "\s+", " ").Trim()
+                if ($NormExisting -ne $NormTarget) {
+                    $Manifest = $Manifest.Substring(0, $ExistingMatch.Index) + $Indented + $Manifest.Substring($ExistingMatch.Index + $ExistingMatch.Length)
+                    $UpdatedNames += $CompName
+                }
+            } else {
                 $MissingBlocks += $Indented
                 $AddedNames += $CompName
             }
@@ -140,9 +152,15 @@ if (Test-Path $GenAndroidMain) {
             }
             $InsertComponents = ($MissingBlocks -join "`n`n") + "`n    "
             $Manifest = $Manifest.Substring(0, $ClosingIdx) + $InsertComponents + $Manifest.Substring($ClosingIdx)
-            Write-Host "[SnapTrans] 已向 AndroidManifest.xml 合并组件：$($AddedNames -join ', ')" -ForegroundColor Green
-        } else {
-            Write-Host "[SnapTrans] AndroidManifest.xml 已包含全部原生组件，跳过合并" -ForegroundColor DarkGray
+        }
+        if ($UpdatedNames.Count -gt 0) {
+            Write-Host "[SnapTrans] 已就地更新 AndroidManifest.xml 组件：$($UpdatedNames -join ', ')" -ForegroundColor Green
+        }
+        if ($AddedNames.Count -gt 0) {
+            Write-Host "[SnapTrans] 已向 AndroidManifest.xml 新增组件：$($AddedNames -join ', ')" -ForegroundColor Green
+        }
+        if ($UpdatedNames.Count -eq 0 -and $AddedNames.Count -eq 0) {
+            Write-Host "[SnapTrans] AndroidManifest.xml 全部原生组件均已是最新，跳过合并" -ForegroundColor DarkGray
         }
 
         $PermissionEntries = @(

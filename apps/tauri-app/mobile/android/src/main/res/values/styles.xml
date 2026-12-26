@@ -4,16 +4,31 @@
     <style name="Theme.SnapTrans.FloatingPopup" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDisablePreview">true</item>
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.35</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <!-- 快捷磁贴与悬浮球剪贴板浮窗专用主题：独立任务栈无切换动画，原地叠加在原应用之上 -->
+    <!-- 快捷磁贴零权限剪贴板浮窗专用主题：独立任务栈无切换动画，原地叠加在原应用之上 -->
     <style name="Theme.SnapTrans.ClipboardPopup" parent="Theme.SnapTrans.FloatingPopup">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <!-- 悬浮球/磁贴瞬时隐形剪贴板读取代理主题：1x1 全透明无遮罩无动画，读完即销毁 -->
+    <style name="Theme.SnapTrans.ClipboardProxy" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>

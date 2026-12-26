@@ -12,4 +12,6 @@
     <string name="snaptrans_bubble_start_failed">Unable to start floating bubble</string>
     <string name="snaptrans_bubble_open_popup_failed">Unable to open translation popup</string>
     <string name="snaptrans_bubble_content_desc">Tap to translate clipboard</string>
+    <string name="snaptrans_bubble_close_hint">Drag here to close</string>
+    <string name="snaptrans_bubble_close_release">Release to close</string>
 </resources>

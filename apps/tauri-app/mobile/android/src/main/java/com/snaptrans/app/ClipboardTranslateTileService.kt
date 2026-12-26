@@ -24,7 +24,12 @@ class ClipboardTranslateTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        launchActivityAndCollapse(ProcessTextActivity.createClipboardTranslateIntent(this))
+        val targetIntent = if (FloatingBubbleService.isRunning && FloatingBubbleService.hasOverlayPermission(this)) {
+            ClipboardProxyActivity.createDispatchToBubbleIntent(this)
+        } else {
+            ProcessTextActivity.createClipboardTranslateIntent(this)
+        }
+        launchActivityAndCollapse(targetIntent)
     }
 
     /** 兼容 Android 14+ PendingIntent 与低版本 Intent 的收起拉起逻辑 */

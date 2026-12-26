@@ -12,4 +12,6 @@
     <string name="snaptrans_bubble_start_failed">无法启动翻译悬浮球</string>
     <string name="snaptrans_bubble_open_popup_failed">无法打开翻译浮窗</string>
     <string name="snaptrans_bubble_content_desc">点击翻译剪贴板内容</string>
+    <string name="snaptrans_bubble_close_hint">拖至此处关闭</string>
+    <string name="snaptrans_bubble_close_release">松手关闭悬浮球</string>
 </resources>

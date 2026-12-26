@@ -25,16 +25,23 @@ import android.provider.Settings
 import android.service.quicksettings.TileService
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -45,8 +52,9 @@ import kotlin.math.roundToInt
  *
  * - 默认关闭、不开机自启，仅在用户主动开启时运行；
  * - 支持自由拖动、松手平滑左右吸边并记忆位置、屏幕旋转坐标钳位、静止 2.5 秒自动半透明；
- * - 单击拉起 ProcessTextActivity 剪贴板翻译模式；
- * - 拖入底部 × 关闭靶区或点击静音前台通知「关闭悬浮球」按钮立即彻底销毁。
+ * - 单击在当前应用画面上方直接以 TYPE_APPLICATION_OVERLAY 弹出翻译卡片（无黑底、无跨应用切换）：
+ *   优先在可获焦探测窗口直读剪贴板，若返回空或被系统拦截则瞬时拉起 1×1px ClipboardProxyActivity 兜底读取；
+ * - 拖入底部 × 关闭靶区或点击静音前台通知「关闭悬浮球」按钮立即移除悬浮球与当前卡片并彻底销毁。
  */
 class FloatingBubbleService : Service() {
 
@@ -59,10 +67,20 @@ class FloatingBubbleService : Service() {
     private var bubbleParams: WindowManager.LayoutParams? = null
 
     private var closeTargetView: FrameLayout? = null
-    private var closeTargetLabel: TextView? = null
-    private var closeTargetParams: WindowManager.LayoutParams? = null
+    private var closeCapsuleView: LinearLayout? = null
+    private var closeIconDiscView: FrameLayout? = null
+    private var closeIconView: ImageView? = null
+    private var closeCaptionView: TextView? = null
+    private var closeTargetCenterX = 0f
+    private var closeTargetCenterY = 0f
     private var isCloseTargetVisible = false
     private var isOverCloseTarget = false
+
+    private var probeView: FrameLayout? = null
+    private var overlayHostView: FrameLayout? = null
+    private var popupController: TranslatePopupController? = null
+    private var pendingProxyRequestId: Long = 0L
+    private var isTriggerInFlight: Boolean = false
 
     private var snapAnimator: ValueAnimator? = null
     private var touchSlop = 0
@@ -78,6 +96,27 @@ class FloatingBubbleService : Service() {
 
     private val idleDimRunnable = Runnable {
         bubbleView?.animate()?.alpha(IDLE_ALPHA)?.setDuration(260L)?.start()
+    }
+
+    private val probeTimeoutRunnable = Runnable {
+        if (probeView != null) {
+            removeProbeView()
+            launchClipboardProxyFallback()
+        }
+    }
+
+    private val proxyTimeoutRunnable = Runnable {
+        if (pendingProxyRequestId > 0L) {
+            ClipboardProxyActivity.cancelCallback(pendingProxyRequestId)
+            pendingProxyRequestId = 0L
+        }
+        isTriggerInFlight = false
+        restoreBubbleVisibility()
+        Toast.makeText(
+            applicationContext,
+            getString(R.string.snaptrans_bubble_open_popup_failed),
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -106,6 +145,7 @@ class FloatingBubbleService : Service() {
             return
         }
 
+        activeInstance = this
         notifyStateChanged(this, true)
         scheduleIdleDim()
     }
@@ -121,25 +161,36 @@ class FloatingBubbleService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyBubbleTheme(isSystemDark(newConfig))
-        val params = bubbleParams ?: return
-        val view = bubbleView ?: return
-        val bounds = computeSafeBounds()
-        val onRight = prefs.getBoolean(KEY_ON_RIGHT, true)
-        val yRatio = prefs.getFloat(KEY_Y_RATIO, DEFAULT_Y_RATIO).coerceIn(0f, 1f)
-        params.x = if (onRight) bounds.maxX else bounds.minX
-        params.y = (bounds.minY + (bounds.maxY - bounds.minY) * yRatio).roundToInt()
-            .coerceIn(bounds.minY, bounds.maxY)
-        try {
-            windowManager.updateViewLayout(view, params)
-        } catch (_: Throwable) {
-            // 忽略窗口已移除异常
+        val params = bubbleParams
+        val view = bubbleView
+        if (params != null && view != null) {
+            val bounds = computeSafeBounds()
+            val onRight = prefs.getBoolean(KEY_ON_RIGHT, true)
+            val yRatio = prefs.getFloat(KEY_Y_RATIO, DEFAULT_Y_RATIO).coerceIn(0f, 1f)
+            params.x = if (onRight) bounds.maxX else bounds.minX
+            params.y = (bounds.minY + (bounds.maxY - bounds.minY) * yRatio).roundToInt()
+                .coerceIn(bounds.minY, bounds.maxY)
+            try {
+                windowManager.updateViewLayout(view, params)
+            } catch (_: Throwable) {
+                // 忽略窗口已移除异常
+            }
+        }
+        popupController?.let { controller ->
+            applyOverlaySafeAreaInsets(controller)
+            controller.updateCardWidth()
         }
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         mainHandler.removeCallbacks(idleDimRunnable)
+        cancelPendingClipboardTrigger()
         snapAnimator?.cancel()
         snapAnimator = null
+        dismissOverlayCard(restoreBubble = false)
         removeCloseTargetView()
         removeBubbleView()
         try {
@@ -337,17 +388,18 @@ class FloatingBubbleService : Service() {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!isDragging && event.actionMasked == MotionEvent.ACTION_UP) {
                     launchClipboardTranslate()
-                    scheduleIdleDim()
                 } else if (isDragging) {
                     val shouldClose = event.actionMasked == MotionEvent.ACTION_UP && isOverCloseTarget
                     hideCloseTarget()
                     if (shouldClose) {
                         stopSelf()
                     } else {
+                        bubbleView?.animate()?.scaleX(1f)?.scaleY(1f)?.alpha(1f)?.setDuration(140L)?.start()
                         snapToNearestEdgeAndSave()
                         scheduleIdleDim()
                     }
                 } else {
+                    bubbleView?.animate()?.scaleX(1f)?.scaleY(1f)?.alpha(1f)?.setDuration(140L)?.start()
                     scheduleIdleDim()
                 }
                 isDragging = false
@@ -357,21 +409,258 @@ class FloatingBubbleService : Service() {
         return false
     }
 
+    /** 触发混合剪贴板读取并弹出原地 Overlay 翻译卡片 */
     private fun launchClipboardTranslate() {
-        try {
-            startActivity(ProcessTextActivity.createClipboardTranslateIntent(this))
-        } catch (_: Throwable) {
+        if (isTriggerInFlight || overlayHostView != null) return
+        if (!hasOverlayPermission(this)) {
             Toast.makeText(
-                this,
+                applicationContext,
+                getString(R.string.snaptrans_overlay_permission_prompt),
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        isTriggerInFlight = true
+        hideBubbleForPopup()
+        startDirectOverlayClipboardProbe()
+    }
+
+    /** Step 1：挂载全透明可获焦探测窗口尝试零跳转直读剪贴板 */
+    private fun startDirectOverlayClipboardProbe() {
+        val probe = object : FrameLayout(this) {
+            private var handled = false
+
+            init {
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setBackgroundColor(Color.TRANSPARENT)
+            }
+
+            override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                super.onWindowFocusChanged(hasWindowFocus)
+                if (hasWindowFocus && !handled) {
+                    handled = true
+                    mainHandler.removeCallbacks(probeTimeoutRunnable)
+                    val text = TranslatePopupController.readClipboardPlainText(this@FloatingBubbleService)
+                    removeProbeView()
+                    if (text.isNotEmpty()) {
+                        isTriggerInFlight = false
+                        showOverlayCardWithText(text)
+                    } else {
+                        // 直读为空或被 Android 14/15 / 严格 ROM 拦截：先移除探测窗口，再由隐形代理 Activity 兜底读取
+                        launchClipboardProxyFallback()
+                    }
+                }
+            }
+        }
+
+        probeView = probe
+        try {
+            windowManager.addView(probe, createFocusableOverlayParams())
+            probe.requestFocus()
+            mainHandler.postDelayed(probeTimeoutRunnable, PROBE_TIMEOUT_MS)
+        } catch (_: Throwable) {
+            removeProbeView()
+            launchClipboardProxyFallback()
+        }
+    }
+
+    /** Step 2：通过 1×1px 隐形代理 Activity 兜底读取剪贴板，带超时保护 */
+    private fun launchClipboardProxyFallback() {
+        val requestId = ClipboardProxyActivity.registerCallback { text ->
+            if (pendingProxyRequestId == 0L) return@registerCallback
+            mainHandler.removeCallbacks(proxyTimeoutRunnable)
+            pendingProxyRequestId = 0L
+            isTriggerInFlight = false
+            if (text.isNotEmpty()) {
+                showOverlayCardWithText(text)
+            } else {
+                showEmptyClipboardToastAndRestoreBubble()
+            }
+        }
+        pendingProxyRequestId = requestId
+        mainHandler.postDelayed(proxyTimeoutRunnable, PROXY_TIMEOUT_MS)
+
+        try {
+            startActivity(ClipboardProxyActivity.createRequestIntent(this, requestId))
+        } catch (_: Throwable) {
+            mainHandler.removeCallbacks(proxyTimeoutRunnable)
+            ClipboardProxyActivity.cancelCallback(requestId)
+            pendingProxyRequestId = 0L
+            isTriggerInFlight = false
+            restoreBubbleVisibility()
+            Toast.makeText(
+                applicationContext,
                 getString(R.string.snaptrans_bubble_open_popup_failed),
                 Toast.LENGTH_SHORT,
             ).show()
         }
     }
 
+    /** 在 TYPE_APPLICATION_OVERLAY 容器内展示统一原生翻译卡片 */
+    private fun showOverlayCardWithText(text: String) {
+        cancelPendingClipboardTrigger()
+        dismissOverlayCard(restoreBubble = false)
+        hideBubbleForPopup()
+
+        val controller = TranslatePopupController(
+            context = this,
+            hostConfig = PopupHostConfig(
+                enableSelectableText = false,
+                onDismiss = { dismissOverlayCard(restoreBubble = true) },
+                onOpenMainApp = {
+                    TranslatePopupController.openMainApp(this)
+                    dismissOverlayCard(restoreBubble = true)
+                },
+            ),
+        )
+        popupController = controller
+
+        val hostLayout = object : FrameLayout(this) {
+            init {
+                isFocusable = true
+                isFocusableInTouchMode = true
+            }
+
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_UP) {
+                        if (popupController?.collapseLanguageMenuIfExpanded() != true) {
+                            dismissOverlayCard(restoreBubble = true)
+                        }
+                    }
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }
+
+        val contentView = controller.buildView()
+        hostLayout.addView(
+            contentView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        ViewCompat.setOnApplyWindowInsetsListener(hostLayout) { _, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            controller.updateSafeAreaInsets(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+
+        overlayHostView = hostLayout
+        try {
+            windowManager.addView(hostLayout, createFocusableOverlayParams())
+            applyOverlaySafeAreaInsets(controller)
+            hostLayout.requestFocus()
+            ViewCompat.requestApplyInsets(hostLayout)
+            controller.startWithText(text)
+        } catch (_: Throwable) {
+            overlayHostView = null
+            popupController = null
+            controller.destroy()
+            restoreBubbleVisibility()
+            Toast.makeText(
+                applicationContext,
+                getString(R.string.snaptrans_bubble_open_popup_failed),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    private fun dismissOverlayCard(restoreBubble: Boolean = true) {
+        val host = overlayHostView
+        val controller = popupController
+        overlayHostView = null
+        popupController = null
+        if (host != null) {
+            try {
+                windowManager.removeView(host)
+            } catch (_: Throwable) {
+                // 忽略窗口已移除异常
+            }
+        }
+        controller?.destroy()
+        if (restoreBubble) {
+            restoreBubbleVisibility()
+        }
+    }
+
+    private fun showEmptyClipboardToastAndRestoreBubble() {
+        restoreBubbleVisibility()
+        TranslatePopupController.resolveLocalizedStrings(this) { resolved ->
+            Toast.makeText(applicationContext, resolved.clipboardEmpty, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun hideBubbleForPopup() {
+        mainHandler.removeCallbacks(idleDimRunnable)
+        bubbleView?.animate()?.cancel()
+        bubbleView?.visibility = View.GONE
+    }
+
+    private fun restoreBubbleVisibility() {
+        val view = bubbleView ?: return
+        view.visibility = View.VISIBLE
+        view.alpha = 1f
+        scheduleIdleDim()
+    }
+
+    private fun cancelPendingClipboardTrigger() {
+        mainHandler.removeCallbacks(probeTimeoutRunnable)
+        mainHandler.removeCallbacks(proxyTimeoutRunnable)
+        if (pendingProxyRequestId > 0L) {
+            ClipboardProxyActivity.cancelCallback(pendingProxyRequestId)
+            pendingProxyRequestId = 0L
+        }
+        removeProbeView()
+        isTriggerInFlight = false
+    }
+
+    private fun removeProbeView() {
+        val view = probeView ?: return
+        probeView = null
+        try {
+            windowManager.removeView(view)
+        } catch (_: Throwable) {
+            // 忽略窗口已移除异常
+        }
+    }
+
+    private fun createFocusableOverlayParams(): WindowManager.LayoutParams {
+        return WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+    }
+
+    private fun applyOverlaySafeAreaInsets(controller: TranslatePopupController) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val insets = windowManager.currentWindowMetrics.windowInsets.getInsets(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            controller.updateSafeAreaInsets(insets.left, insets.top, insets.right, insets.bottom)
+        } else {
+            val statusBarH = getSystemDimenPx("status_bar_height", dp(28))
+            val navBarH = getSystemDimenPx("navigation_bar_height", dp(24))
+            controller.updateSafeAreaInsets(0, statusBarH, 0, navBarH)
+        }
+    }
+
     private fun snapToNearestEdgeAndSave() {
         val params = bubbleParams ?: return
-        val view = bubbleView ?: return
         val bounds = computeSafeBounds()
         val centerX = params.x + bubbleSizePx / 2
         val screenMidX = (bounds.minX + bounds.maxX + bubbleSizePx) / 2
@@ -406,76 +695,175 @@ class FloatingBubbleService : Service() {
 
     private fun showCloseTarget() {
         if (isCloseTargetVisible) return
-        val label = TextView(this).apply {
-            text = "✕"
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+        val bounds = computeSafeBounds()
+        val navBarH = getSystemDimenPx("navigation_bar_height", dp(24))
+        val screenH = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.bounds.height()
+        } else {
+            resources.displayMetrics.heightPixels
         }
-        val target = FrameLayout(this).apply {
-            alpha = 0f
-            scaleX = 0.85f
-            scaleY = 0.85f
-            background = createCloseTargetBackground(active = false)
+
+        val capsuleHeightPx = dp(46)
+        val dockBottomPad = navBarH + dp(26)
+
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_close_small)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = dp(5)
+            setPadding(pad, pad, pad, pad)
+        }
+        val iconDisc = FrameLayout(this).apply {
             addView(
-                label,
+                icon,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT,
                 ),
             )
         }
-        val bounds = computeSafeBounds()
+        val caption = TextView(this).apply {
+            text = getString(R.string.snaptrans_bubble_close_hint)
+            gravity = Gravity.CENTER_VERTICAL
+            includeFontPadding = false
+            isSingleLine = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+
+        val capsule = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(18), 0)
+            elevation = dp(10).toFloat()
+            alpha = 0f
+            translationY = dp(20).toFloat()
+            addView(iconDisc, LinearLayout.LayoutParams(dp(24), dp(24)))
+            addView(
+                caption,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { marginStart = dp(10) },
+            )
+        }
+
+        val dock = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            alpha = 0f
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x00000000, 0x6609090B),
+            )
+            addView(
+                capsule,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    capsuleHeightPx,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                ).apply { bottomMargin = dockBottomPad },
+            )
+        }
+
         val params = WindowManager.LayoutParams(
-            closeTargetSizePx,
-            closeTargetSizePx,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            dp(128),
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (bounds.screenWidth - closeTargetSizePx) / 2
-            y = bounds.maxY - dp(20)
+            gravity = Gravity.BOTTOM or Gravity.START
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
-        closeTargetView = target
-        closeTargetLabel = label
-        closeTargetParams = params
+        closeTargetCenterX = bounds.screenWidth / 2f
+        closeTargetCenterY = screenH - dockBottomPad - capsuleHeightPx / 2f
+        closeTargetView = dock
+        closeCapsuleView = capsule
+        closeIconDiscView = iconDisc
+        closeIconView = icon
+        closeCaptionView = caption
         isOverCloseTarget = false
+        applyCloseTargetStyle(active = false)
 
         try {
-            windowManager.addView(target, params)
+            windowManager.addView(dock, params)
             isCloseTargetVisible = true
-            target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(150L).start()
+            dock.animate().alpha(1f).setDuration(160L).start()
+            capsule.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(180L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         } catch (_: Throwable) {
             closeTargetView = null
-            closeTargetLabel = null
-            closeTargetParams = null
+            closeCapsuleView = null
+            closeIconDiscView = null
+            closeIconView = null
+            closeCaptionView = null
             isCloseTargetVisible = false
         }
     }
 
     private fun updateCloseTargetHighlight(curBubbleParams: WindowManager.LayoutParams) {
-        val target = closeTargetView ?: return
-        val tParams = closeTargetParams ?: return
+        val capsule = closeCapsuleView ?: return
         val bubbleCx = curBubbleParams.x + bubbleSizePx / 2f
         val bubbleCy = curBubbleParams.y + bubbleSizePx / 2f
-        val targetCx = tParams.x + closeTargetSizePx / 2f
-        val targetCy = tParams.y + closeTargetSizePx / 2f
-        val hitRadius = dp(56).toFloat()
-        val inside = hypot((bubbleCx - targetCx).toDouble(), (bubbleCy - targetCy).toDouble()) <= hitRadius
+        val dx = abs(bubbleCx - closeTargetCenterX)
+        val dy = abs(bubbleCy - closeTargetCenterY)
+        val inside = dx <= dp(112) && dy <= dp(54)
 
         if (inside != isOverCloseTarget) {
             isOverCloseTarget = inside
-            target.background = createCloseTargetBackground(active = inside)
-            target.animate()
-                .scaleX(if (inside) 1.18f else 1f)
-                .scaleY(if (inside) 1.18f else 1f)
-                .setDuration(120L)
+            applyCloseTargetStyle(active = inside)
+            capsule.animate()
+                .scaleX(if (inside) 1.05f else 1f)
+                .scaleY(if (inside) 1.05f else 1f)
+                .setDuration(140L)
+                .setInterpolator(DecelerateInterpolator())
                 .start()
+            bubbleView?.animate()
+                ?.scaleX(if (inside) 0.82f else 1f)
+                ?.scaleY(if (inside) 0.82f else 1f)
+                ?.alpha(if (inside) 0.55f else 1f)
+                ?.setDuration(140L)
+                ?.setInterpolator(DecelerateInterpolator())
+                ?.start()
+            if (inside) {
+                try {
+                    bubbleView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                } catch (_: Throwable) {
+                    // 忽略不支持触觉反馈的设备
+                }
+            }
+        }
+    }
+
+    private fun applyCloseTargetStyle(active: Boolean) {
+        closeCapsuleView?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(23).toFloat()
+            setColor(Color.parseColor(if (active) "#F2291319" else "#EB18181B"))
+            setStroke(
+                dp(1),
+                Color.parseColor(if (active) "#99E11D48" else "#2EFFFFFF"),
+            )
+        }
+        closeIconDiscView?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor(if (active) "#E11D48" else "#1FFFFFFF"))
+        }
+        closeIconView?.setColorFilter(Color.parseColor(if (active) "#FFFFFF" else "#E4E4E7"))
+        closeCaptionView?.apply {
+            text = getString(
+                if (active) R.string.snaptrans_bubble_close_release else R.string.snaptrans_bubble_close_hint,
+            )
+            setTextColor(Color.parseColor(if (active) "#FFF1F2" else "#E4E4E7"))
         }
     }
 
@@ -492,8 +880,10 @@ class FloatingBubbleService : Service() {
             // 忽略重复移除
         }
         closeTargetView = null
-        closeTargetLabel = null
-        closeTargetParams = null
+        closeCapsuleView = null
+        closeIconDiscView = null
+        closeIconView = null
+        closeCaptionView = null
         isCloseTargetVisible = false
     }
 
@@ -514,24 +904,11 @@ class FloatingBubbleService : Service() {
         mainHandler.postDelayed(idleDimRunnable, IDLE_DIM_DELAY_MS)
     }
 
-    private fun createCloseTargetBackground(active: Boolean): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(
-                if (active) Color.parseColor("#EF4444") else Color.parseColor("#B318181B"),
-            )
-            setStroke(
-                dp(1),
-                if (active) Color.parseColor("#FCA5A5") else Color.parseColor("#55FFFFFF"),
-            )
-        }
-    }
-
     private fun applyBubbleTheme(isDark: Boolean) {
         val container = bubbleView ?: return
         val icon = bubbleIcon ?: return
         val bgColor = if (isDark) Color.parseColor("#1C1C22") else Color.parseColor("#18181B")
-        val strokeColor = if (isDark) Color.parseColor("#3F3F46") else Color.parseColor("#3F3F46")
+        val strokeColor = Color.parseColor("#3F3F46")
         container.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(bgColor)
@@ -620,11 +997,17 @@ class FloatingBubbleService : Service() {
         private const val EDGE_MARGIN_DP = 4
         private const val IDLE_DIM_DELAY_MS = 2500L
         private const val IDLE_ALPHA = 0.45f
+        private const val PROBE_TIMEOUT_MS = 400L
+        private const val PROXY_TIMEOUT_MS = 1500L
 
         @Volatile
         var isRunning: Boolean = false
             private set
 
+        @Volatile
+        private var activeInstance: FloatingBubbleService? = null
+
+        private val mainThreadHandler = Handler(Looper.getMainLooper())
         private val stateListeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
 
         fun addStateListener(listener: (Boolean) -> Unit) {
@@ -633,6 +1016,26 @@ class FloatingBubbleService : Service() {
 
         fun removeStateListener(listener: (Boolean) -> Unit) {
             stateListeners.remove(listener)
+        }
+
+        /** 由外部触发（如运行中悬浮球配合「译剪贴板」磁贴）直接展示原地 Overlay 翻译卡片 */
+        fun showOverlayFromExternalTrigger(context: Context, text: String) {
+            val appCtx = context.applicationContext
+            mainThreadHandler.post {
+                val instance = activeInstance
+                if (instance != null) {
+                    instance.cancelPendingClipboardTrigger()
+                    if (text.isNotEmpty()) {
+                        instance.showOverlayCardWithText(text)
+                    } else {
+                        instance.showEmptyClipboardToastAndRestoreBubble()
+                    }
+                } else if (text.isEmpty()) {
+                    TranslatePopupController.resolveLocalizedStrings(appCtx) { resolved ->
+                        Toast.makeText(appCtx, resolved.clipboardEmpty, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
 
         fun hasOverlayPermission(context: Context): Boolean {
